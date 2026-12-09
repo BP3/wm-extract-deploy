@@ -65,6 +65,17 @@ get_token () {
     --data-urlencode 'grant_type=client_credentials' | jq -re '.access_token'
 }
 
+# Zeebe reports ready before its gateway knows a leader for each partition, and a deploy in that gap is rejected with
+# "partition 1 is currently INACTIVE with no leader". So also wait until the gateway's topology (REST, which needs no
+# token for this) shows a healthy leader for every partition
+zeebe_ready () {
+  curl -sf http://localhost:9600/actuator/health/readiness > /dev/null &&
+  curl -sf http://localhost:8088/v2/topology | jq -e '
+    .partitionsCount as $count
+    | [.brokers[].partitions[] | select(.role == "leader" and .health == "healthy") | .partitionId] | unique
+    | $count > 0 and length == $count'
+}
+
 operate_ready () {
   token=`get_token zeebe zecret` || return 1
   curl -sf -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data '{}' \
@@ -98,7 +109,7 @@ wait_for () {
 wait_for_stack () {
   if [ "$1" = "deploy-compose.yaml" ]; then
     wait_for "Keycloak (zeebe client)" get_token zeebe zecret &&
-    wait_for "Zeebe" curl -sf http://localhost:9600/actuator/health/readiness &&
+    wait_for "Zeebe" zeebe_ready &&
     wait_for "Operate" operate_ready
   else
     wait_for "Keycloak (wmed client)" get_token wmed wmed &&
