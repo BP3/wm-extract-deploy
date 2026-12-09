@@ -27,11 +27,22 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Test with the image's Python minor version, read from its FROM line, so the two can't drift apart (#135)
+      - name: Read the image's Python version
+        id: python
+        run: |
+          version=$(sed -n 's/^FROM python:\([0-9]*\.[0-9]*\)\..*/\1/p' Dockerfile | head -n 1)
+          if [ -z "$version" ]; then
+            echo "Didn't find the Python version in the Dockerfile's FROM line"
+            exit 1
+          fi
+          echo "Python $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          # The image's Python version (see the Dockerfile)
-          python-version: "3.15"
+          python-version: ${{ steps.python.outputs.version }}
           cache: pip
           cache-dependency-path: requirements*.txt
 
@@ -100,11 +111,22 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Test with the image's Python minor version, read from its FROM line, so the two can't drift apart (#135)
+      - name: Read the image's Python version
+        id: python
+        run: |
+          version=$(sed -n 's/^FROM python:\([0-9]*\.[0-9]*\)\..*/\1/p' Dockerfile | head -n 1)
+          if [ -z "$version" ]; then
+            echo "Didn't find the Python version in the Dockerfile's FROM line"
+            exit 1
+          fi
+          echo "Python $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          # The image's Python version (see the Dockerfile)
-          python-version: "3.15"
+          python-version: ${{ steps.python.outputs.version }}
           cache: pip
           cache-dependency-path: requirements*.txt
 

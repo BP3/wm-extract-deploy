@@ -56,6 +56,12 @@
       "enabled": false
     },
     {
+      "description": "A patch release of the image's Python gets its own PR, rather than waiting behind a minor update that is held for review. CI reads its Python version from the Dockerfile, so it follows. The Alpine suffix is reviewed by check-base-image.yaml, as Renovate keeps it",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python"],
+      "separateMinorPatch": true
+    },
+    {
       "description": "A new Python minor version in the image's base needs a deliberate look",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["python"],

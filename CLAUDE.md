@@ -26,8 +26,8 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
 
 ## Running locally
 
-- Python: use a virtualenv and `pip install -r requirements.txt`. The image uses Python 3.13; pyzeebe needs 3.9 or
-  later.
+- Python: use a virtualenv and `pip install -r requirements.txt`. The image's Python is in the `Dockerfile`'s `FROM`
+  line (3.13 at present); pyzeebe needs 3.9 or later.
 - To test deploy behaviour, a single `camunda/camunda:<version>` container is enough (gRPC on 26500). If the API
   rejects calls, set `CAMUNDA_SECURITY_AUTHENTICATION_UNPROTECTEDAPI=true`. Then run `python/deploy.py` with
   `CLUSTER_HOST=localhost` and `MODEL_PATH=<dir>`.
@@ -97,6 +97,12 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
   `clean-up-images.yaml` (`dataaxiom/ghcr-cleanup-action`) deletes a closed PR's branch image, and weekly, images of
   branches that no longer exist and untagged versions no tagged image uses. It always keeps `main`, `latest` and the
   release tags. Run it by hand with `dry-run` (the default) to see what it would delete.
+- The image's base is `python:X.Y.Z-alpineA.B`, with the Alpine version in the tag. CI's unit tests and coverage job
+  read their Python minor version from that `FROM` line, so change it only there. Renovate offers Python patch and
+  minor updates on the same Alpine, but never changes the `-alpineA.B` suffix. `check-base-image.yaml` runs
+  `tools/check-base-image.sh` monthly (or by hand), and opens or updates a `base-image` issue when there's a newer
+  Alpine, when our Alpine has stopped getting Python patches, or when there's a newer Python. Run the script locally
+  to see its report; it prints nothing when the base is current.
 - The testing plan (order of the testing work before the deploy refactoring) is kept outside the repo, as the
   "WMED Testing Plan" page.
 
