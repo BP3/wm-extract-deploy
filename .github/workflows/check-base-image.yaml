@@ -1,0 +1,64 @@
+# Checks monthly whether the image's base, python:X.Y.Z-alpineA.B in the Dockerfile, needs reviewing (#135).
+#
+# Renovate keeps the -alpineA.B suffix and never changes it, so nothing else tells us when a newer Alpine is
+# available, or when our Alpine stops getting new Python builds. tools/check-base-image.sh asks Docker Hub. When it
+# finds something, this opens an issue labelled base-image with its report, or updates the open one. When it finds
+# nothing, it does nothing.
+#
+# The review stays manual: choose the tag, change the FROM line in a pull request, and let the integration tests
+# check it.
+
+name: Check the base image
+
+on:
+  schedule:
+    # The 1st of each month, 06:41 UTC
+    - cron: '41 6 1 * *'
+  workflow_dispatch:
+
+env:
+  LABEL: base-image
+
+concurrency:
+  group: check-base-image
+  cancel-in-progress: false
+
+jobs:
+  check-base-image:
+    name: Check the base image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Check Docker Hub for newer Python and Alpine versions
+        run: |
+          tools/check-base-image.sh > report.md
+          if [ -s report.md ]; then
+            cat report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The base image is current." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Open or update the review issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s report.md ]; then
+            echo "Nothing to review"
+            exit 0
+          fi
+          gh label create "$LABEL" --color 0e8a16 --force \
+            --description "The Docker base image needs reviewing (opened by check-base-image.yaml)"
+          issue=$(gh issue list --label "$LABEL" --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -z "$issue" ]; then
+            gh issue create --title "Review the Docker base image" --label "$LABEL" --body-file report.md
+          elif [ "$(gh issue view "$issue" --json body --jq .body)" != "$(cat report.md)" ]; then
+            gh issue edit "$issue" --body-file report.md
+            gh issue comment "$issue" --body "The monthly check found something new. The description is updated."
+          else
+            echo "#$issue already has this report"
+          fi
