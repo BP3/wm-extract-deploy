@@ -114,7 +114,9 @@ class Deployment(ModelAction):
     async def main(self):
         # Types we need to support, according to:
         # https://docs.camunda.io/docs/next/apis-tools/zeebe-api/gateway-service/#input-deployresourcerequest
-        file_types = ("*.bpmn", "*.dmn", "*.form")
+        # RPA scripts (.rpa) deploy on 8.7 and later. Markdown (.md, such as Web Modeler's README files) and .json are
+        # left out: 8.7 and 8.8 reject the whole deployment if it includes one (8.10 accepts them) (#51).
+        file_types = ("*.bpmn", "*.dmn", "*.form", "*.rpa")
         files = []
         for file_type in file_types:
             files.extend(glob.glob(f"{self.model_path}/**/{file_type}", recursive=True))

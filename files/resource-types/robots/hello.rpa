@@ -1,0 +1,7 @@
+{
+  "id": "hello_rpa",
+  "name": "Hello RPA",
+  "executionPlatform": "Camunda Cloud",
+  "executionPlatformVersion": "8.7.0",
+  "script": "*** Tasks ***\nHello\n    Log    Hello\n"
+}
