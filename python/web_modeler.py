@@ -15,6 +15,7 @@ import logging
 import os
 import json
 import yaml
+from model_action import str_to_bool
 from oauth import OAuth2
 
 class NotFoundError(Exception):
@@ -38,7 +39,7 @@ class WebModeler:
     parser = configargparse.ArgumentParser(parents=[OAuth2.parser], add_help=False)
     parser.add_argument("--host", help="Web Modeler host",
                         env_var="CAMUNDA_WM_HOST", default='modeler.cloud.camunda.io')
-    parser.add_argument("--ssl", nargs="?", const=True, help="Web Modeler use SSL (HTTPS)",
+    parser.add_argument("--ssl", nargs="?", const=True, type=str_to_bool, help="Web Modeler use SSL (HTTPS)",
                         env_var="CAMUNDA_WM_SSL", default=False)
     parser.add_argument("--config-file", dest="config_file", help="Web Modeler project config file",
                         env_var="WM_PROJECT_METADATA_FILE", default="config.yml")
