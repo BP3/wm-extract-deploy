@@ -78,6 +78,14 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
   with `assert_success` (or `assert_equals` for an expected failure). Quote arguments to `assert_equals`. Operate shows a deployment a few seconds after it happens, so
   use `wait_for_process_definition` rather than searching once. Helpers are in `core-functions.sh`,
   `deploy-functions.sh` and `extract-functions.sh`.
+- The deploy stack's Zeebe has authentication (`identity`) and TLS on, as a secured self-managed cluster would; the
+  other stacks take `ZEEBE_AUTHENTICATION_MODE` from `.env`. WMED's OAuth connection always uses TLS, so the gateway
+  uses a self-signed certificate made for the tests (`integration-tests/tls`, valid until 2036). Operate needs Zeebe at
+  startup, so it connects over TLS too, with Java's own TLS (netty's native OpenSSL crashed it on arm64). Deploy tests
+  call `run_wmed_secured_deploy <work dir>`, which adds the OAuth settings, copies the certificate into the work dir and
+  sets `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` to it, and sets `OAUTHLIB_INSECURE_TRANSPORT=1` because the token URL is http.
+  It takes no mode, as the settings are Zeebe's and only deploy uses them. `run_wmed` stays without them, for the
+  extract tests and to test a deploy without credentials.
 - On the 8.7 stack, Operate shows processes and decisions, but nothing shows forms, so deploy tests read Zeebe's
   Elasticsearch exporter records (`zeebe-record_form_*`, `zeebe-record_deployment_*` on port 9200) for forms and for
   what went into a deployment. They're internal records, not an API: move these checks to `/v2` with Camunda 8.8+.
