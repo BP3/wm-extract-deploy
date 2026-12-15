@@ -66,8 +66,8 @@ Given () {
 When () {
   echo "$TESTNAME: When"
 
-  # run_wmed, not run_wmed_deploy, so WMED gets no OAuth settings. The log stays out of the work folder, as in image
-  # mode run_wmed copies the container's copy of the work folder back over it after the run
+  # run_wmed, not run_wmed_secured_deploy, so WMED gets no OAuth settings. The log stays out of the work folder, as in
+  # image mode run_wmed copies the container's copy of the work folder back over it after the run
   rc=0
   run_wmed $WORK deploy > "$LOG" 2>&1 <<SETTINGS || rc=$?
 NO_GIT=true

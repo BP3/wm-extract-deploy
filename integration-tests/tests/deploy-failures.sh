@@ -63,7 +63,7 @@ _teardown () {
 deploy_from () {
   log=$TESTSDIR/$TESTNAME/$2.log
   rc=0
-  run_wmed_deploy $WORK > "$log" 2>&1 <<EOF || rc=$?
+  run_wmed_secured_deploy $WORK > "$log" 2>&1 <<EOF || rc=$?
 NO_GIT=true
 MODEL_PATH=$1
 LOG_LEVEL=WARNING

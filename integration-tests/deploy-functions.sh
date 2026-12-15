@@ -24,7 +24,7 @@ ELASTIC_URL=http://localhost:9200
 # Load reusable core functions
 . $TESTSDIR/core-functions.sh
 
-# Usage: run_wmed_deploy <work dir> <<EOF
+# Usage: run_wmed_secured_deploy <work dir> <<EOF
 #          VAR=value
 #          ...
 #        EOF
@@ -32,11 +32,15 @@ ELASTIC_URL=http://localhost:9200
 # (deploy-compose.yaml). It adds the settings a secured self-managed cluster needs to those on stdin, which come after
 # them and so win, and copies the stack's certificate into the work dir for WMED to trust. Returns WMED's exit code.
 #
+# It takes no mode, as the settings are for Zeebe and only deploy uses them (extract and deploy templates talk to Web
+# Modeler). run_wmed stays without them, for the extract tests (the extract stack has no Zeebe) and for
+# deploy-without-credentials.sh, which needs a deploy with none.
+#
 # Two of the settings are for the test stack only. GRPC_DEFAULT_SSL_ROOTS_FILE_PATH makes gRPC trust the self-signed
 # certificate; a cluster with a certificate from a private CA would need it too. OAUTHLIB_INSECURE_TRANSPORT lets WMED
 # get its token from Keycloak over http, which oauthlib otherwise refuses. The path is relative to the work dir, which
 # is WMED's working directory in both image and local mode.
-run_wmed_deploy () {
+run_wmed_secured_deploy () {
   cp $TESTSDIR/tls/zeebe.crt "$1/zeebe-ca.pem"
   {
     cat <<SETTINGS

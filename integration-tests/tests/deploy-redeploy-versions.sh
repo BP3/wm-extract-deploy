@@ -71,7 +71,7 @@ deploy_models () {
   deployment_before=$(latest_deployment_key_with_process "$PROCESS_ID")
 
   rc=0
-  run_wmed_deploy $TESTSDIR/$TESTNAME <<EOF || rc=$?
+  run_wmed_secured_deploy $TESTSDIR/$TESTNAME <<EOF || rc=$?
 NO_GIT=true
 MODEL_PATH=./deploy-files
 LOG_LEVEL=DEBUG

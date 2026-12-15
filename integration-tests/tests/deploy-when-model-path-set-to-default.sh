@@ -75,7 +75,7 @@ When () {
   # Run WMED in the image, or from this checkout with WMED_RUN=local, capturing its exit code.
   # Don't set MODEL_PATH, so it defaults to the working directory ('.'), where the process models are
   rc=0
-  run_wmed_deploy $TESTSDIR/$TESTNAME <<EOF || rc=$?
+  run_wmed_secured_deploy $TESTSDIR/$TESTNAME <<EOF || rc=$?
 NO_GIT=true
 LOG_LEVEL=DEBUG
 EOF
