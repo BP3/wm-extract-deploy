@@ -20,7 +20,7 @@ import sys
 
 import pytest
 
-from model_action import str_to_bool
+from model_action import none_if_empty, str_to_bool
 from web_modeler import WebModeler
 
 ON = ["true", "TRUE", "True", "1", "yes", " true "]
@@ -94,3 +94,47 @@ def test_continue_on_error_rejects_other_values():
     assert result.returncode == 2
     assert "--continue-on-error" in result.stderr
     assert "expected true or false, not 'maybe'" in result.stderr
+
+
+# Empty settings (#150). CI systems give a variable that references an undefined one an empty value, and configargparse
+# passes it through as "", so empty settings have to count as not set.
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_none_if_empty_unset(value):
+    assert none_if_empty(value) is None
+
+
+@pytest.mark.parametrize("value", ["https://idp.example.com/token", " zeebe-api ", 0, False])
+def test_none_if_empty_keeps_values(value):
+    assert none_if_empty(value) == value
+
+
+SAAS_TOKEN_URL = "https://login.cloud.camunda.io/oauth/token"
+
+
+def web_modeler(monkeypatch, **env):
+    for name in ("CAMUNDA_WM_HOST", "OAUTH2_TOKEN_URL", "OAUTH2_AUDIENCE", "OAUTH2_SCOPE", "OAUTH_PLATFORM"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    return WebModeler(WebModeler.parser.parse_args([]))
+
+
+@pytest.mark.parametrize("token_url", [None, "", " "])
+def test_saas_uses_the_saas_token_url_when_unset_or_empty(monkeypatch, token_url):
+    env = {} if token_url is None else {"OAUTH2_TOKEN_URL": token_url}
+    assert web_modeler(monkeypatch, **env).oauth.token_url == SAAS_TOKEN_URL
+
+
+def test_saas_uses_a_token_url_that_is_set(monkeypatch):
+    wm = web_modeler(monkeypatch, OAUTH2_TOKEN_URL="https://idp.example.com/token")
+    assert wm.oauth.token_url == "https://idp.example.com/token"
+
+
+@pytest.mark.parametrize("token_url", [None, ""])
+def test_self_managed_needs_a_token_url(monkeypatch, token_url):
+    env = {"CAMUNDA_WM_HOST": "modeler.example.com"}
+    if token_url is not None:
+        env["OAUTH2_TOKEN_URL"] = token_url
+    with pytest.raises(ValueError, match="OAuth token url must be specified"):
+        web_modeler(monkeypatch, **env)
