@@ -75,9 +75,8 @@ When () {
   # The log stays out of the work folder, as in image mode run_wmed copies the container's copy of the work folder
   # back over it after the run. LOG_LEVEL is left at its default (ERROR), to show what a user sees by default
   rc=0
-  run_wmed $WORK deploy > "$LOG" 2>&1 <<EOF || rc=$?
+  run_wmed_deploy $WORK > "$LOG" 2>&1 <<EOF || rc=$?
 NO_GIT=true
-CLUSTER_HOST=localhost
 MODEL_PATH=./models
 CONTINUE_ON_ERROR=true
 EOF
