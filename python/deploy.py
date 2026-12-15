@@ -30,6 +30,7 @@ from pyzeebe import (
 )
 from pyzeebe.errors import ZeebeGatewayUnavailableError, ProcessInvalidError, UnknownGrpcStatusCodeError
 
+from log_masking import add_secret
 from model_action import ModelAction, str_to_bool
 from oauth import OAuth2
 
@@ -76,6 +77,7 @@ class Deployment(ModelAction):
             self.cluster_port = args.cluster_port
         self.cluster_username = args.cluster_username
         self.cluster_password = args.cluster_password
+        add_secret(self.cluster_password)
 
         if args.tenant_ids is not None:
             self.tenant_ids = args.tenant_ids.split(',')

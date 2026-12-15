@@ -22,20 +22,13 @@ from types import SimpleNamespace
 
 import pytest
 
-import log_masking
 from log_masking import MASK, SecretMaskingFilter, add_secret, mask, mask_secrets_in_log
+from deploy import Deployment
 from oauth import OAuth2
 
 # A JWT-shaped access token, made up for the tests
 JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ3bWVkIn0.c2lnbmF0dXJlLXZhbHVl"
 CLIENT_SECRET = "client-secret-value"
-
-
-@pytest.fixture(autouse=True)
-def no_registered_secrets():
-    log_masking._secret_values.clear()
-    yield
-    log_masking._secret_values.clear()
 
 
 @pytest.fixture
@@ -173,3 +166,16 @@ def test_oauth_debug_log_has_no_secrets(captured_log, monkeypatch):
     assert "requests_oauthlib" in output, "requests_oauthlib logged nothing, so this test checks nothing"
     for secret in [CLIENT_SECRET, JWT, "refresh-value", "d21lZC1jbGllbnQ6"]:
         assert secret not in output
+
+
+def test_deploy_masks_the_cluster_password(captured_log):
+    """#146's CLUSTER_PASSWORD is registered as a secret, so it's masked wherever it's logged."""
+    Deployment(SimpleNamespace(log_level="ERROR", model_path=".", cluster_id=None, cluster_region=None,
+                               cluster_host="zeebe.local", cluster_port=26500, cluster_username="wmed",
+                               cluster_password="cluster-pass-value", tenant_ids=None, continue_on_error=False,
+                               client_id=None, client_secret=None, token_url=None, audience=None,
+                               grant_type="client_credentials", scope=None))
+    logging.getLogger("Deployment").error("could not connect as wmed with cluster-pass-value")
+    output = captured_log.getvalue()
+    assert "cluster-pass-value" not in output
+    assert f"could not connect as wmed with {MASK}" in output
