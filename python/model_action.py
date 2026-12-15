@@ -9,9 +9,23 @@
 # the laws of the United States and other countries.
 #
 ############################################################################
+import argparse
 import configargparse
 import logging
 import sys
+
+def str_to_bool(value) -> bool:
+    """Parse an on/off setting. configargparse passes an environment variable's value through as a string, so without
+    this, any non-empty value, including "false", would turn the option on. Declare such options with
+    type=str_to_bool, nargs="?" and const=True, so that the bare flag still turns the option on."""
+    if isinstance(value, bool):
+        return value
+    text = value.strip().lower()
+    if text in ("true", "1", "yes"):
+        return True
+    if text in ("false", "0", "no", ""):
+        return False
+    raise argparse.ArgumentTypeError(f"expected true or false, not '{value}'")
 
 class ModelAction:
     parser = configargparse.ArgumentParser(add_help = False)

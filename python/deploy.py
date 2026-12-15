@@ -27,7 +27,7 @@ from pyzeebe import (
 )
 from pyzeebe.errors import ZeebeGatewayUnavailableError, ProcessInvalidError
 
-from model_action import ModelAction
+from model_action import ModelAction, str_to_bool
 from oauth import OAuth2
 
 class Deployment(ModelAction):
@@ -174,7 +174,7 @@ if __name__ == "__main__":
                                    env_var="CLUSTER_PORT", default=26500)
     Deployment.add_deprecated_options(cluster_group, cluster_secondary)
     parser.add_argument("--tenant-ids", dest="tenant_ids", help="Comma separated list of tenant IDs", env_var="ZEEBE_TENANT_IDS")
-    parser.add_argument("--continue-on-error", nargs="?", const=True, dest="continue_on_error",
+    parser.add_argument("--continue-on-error", nargs="?", const=True, type=str_to_bool, dest="continue_on_error",
                         help="Continue deploying files even if one has errors", env_var="CONTINUE_ON_ERROR", default=False)
     args = parser.parse_args()
     if args.cluster_id is not None and args.cluster_region is None:

@@ -27,7 +27,7 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
 ## Running locally
 
 - Python: use a virtualenv and `pip install -r requirements.txt`. The image's Python is in the `Dockerfile`'s `FROM`
-  line (3.13 at present); pyzeebe needs 3.9 or later.
+  line (3.15 at present); pyzeebe needs 3.9 or later.
 - To test deploy behaviour, a single `camunda/camunda:<version>` container is enough (gRPC on 26500). If the API
   rejects calls, set `CAMUNDA_SECURITY_AUTHENTICATION_UNPROTECTEDAPI=true`. Then run `python/deploy.py` with
   `CLUSTER_HOST=localhost` and `MODEL_PATH=<dir>`.
