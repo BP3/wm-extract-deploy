@@ -133,3 +133,7 @@ These shape the deploy design. Re-check them on new Camunda versions rather than
   copy it from an existing file and use the current year for new files.
 - Shell scripts are POSIX `sh` (the image is Alpine), not bash.
 - Match the existing style: logging via `self.logger`, options declared next to the class that uses them.
+- Everything logged goes through `SecretMaskingFilter` (`python/log_masking.py`, #97), because at `LOG_LEVEL=DEBUG`
+  requests_oauthlib logs the client secret and tokens. It masks tokens, `Authorization` values and named secrets by
+  pattern. Pass a new secret setting (a secret, password or token) to `add_secret` where it's read, as `OAuth2` does
+  for the client secret, so it's masked wherever it appears.
