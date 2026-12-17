@@ -1,0 +1,1 @@
+{"$schema": "https://unpkg.com/@camunda/zeebe-element-templates-json-schema/resources/schema.json", "name": "WMED test template", "id": "io.bp3.wmed.test", "version": 1, "appliesTo": ["bpmn:Task"], "properties": []}

@@ -14,9 +14,9 @@
 
 ############################################################################
 #
-# Extract in git mode (#51, #79): it commits and pushes what it extracted, README (.md) files included, in
-# subfolders too; it deletes files that were extracted before and are gone from Web Modeler; it leaves the
-# repository's own files alone; and it refuses to run unless MODEL_PATH is a folder of its own.
+# Extract in git mode (#51, #79): it commits and pushes everything it extracted, whatever its type (README files
+# and connector templates as well as models), in subfolders too; it deletes everything else under MODEL_PATH; it
+# leaves the repository's files outside MODEL_PATH alone; and it refuses to run unless MODEL_PATH is a folder of its own.
 #
 # The push goes to a bare repository in the work dir. WMED builds an https URL from the CICD_* settings, so a git
 # config file (GIT_CONFIG_GLOBAL, which WMED's setupGit also writes to) points that URL at the bare repository.
@@ -84,6 +84,7 @@ Given () {
   #   Readme.md
   #   Folder1/process1.bpmn
   #   Folder1/Readme.md
+  #   Folder1/template             a connector template
   create_project "Project"
   create_file process $project_id files/process.bpmn bpmn
   create_file Readme $project_id files/Readme.md markdown
@@ -91,16 +92,19 @@ Given () {
   create_file process1 $project_id files/process.bpmn bpmn $folder_id
   create_file Readme $project_id files/Readme.md markdown $folder_id
   readme_id=$file_id
+  create_file template $project_id files/connector-template.json connector_template $folder_id
 
   # The repository, as an earlier extract left it, with files of its own outside MODEL_PATH (models):
   #   README.md, docs/guide.md, other.bpmn     the repository's own, to be left alone
   #   models/old.bpmn, models/Folder1/old.md   extracted before, and since deleted in Web Modeler
+  #   models/notes.txt                          not from Web Modeler, so replaced like everything under MODEL_PATH
   mkdir -p $WORK/docs $WORK/models/Folder1
   echo "# The repository's own README" > $WORK/README.md
   echo "# A guide" > $WORK/docs/guide.md
   cp files/process.bpmn $WORK/other.bpmn
   cp files/process.bpmn $WORK/models/old.bpmn
   echo "# Old" > $WORK/models/Folder1/old.md
+  echo "Notes" > $WORK/models/notes.txt
   host_git -C $WORK init -q -b main
   host_git -C $WORK add -A
   host_git -C $WORK commit -q -m "Before the extract"
@@ -146,10 +150,10 @@ Then () {
 
   assert_success "$rc" "WMED extract"
 
-  # What was pushed: the extracted files, README files and subfolders included, and config.yml; the earlier
-  # extract's deleted files gone; the repository's own files still there
+  # What was pushed: everything extracted, whatever its type and subfolders included, and config.yml; everything else
+  # under MODEL_PATH gone; the repository's own files outside it still there
   pushed=$(host_git --git-dir=$WORK/remote.git ls-tree -r --name-only main | sort | tr '\n' ' ')
-  assert_equals "$pushed" "README.md config.yml docs/guide.md models/Folder1/Readme.md models/Folder1/process1.bpmn models/Readme.md models/process.bpmn other.bpmn "
+  assert_equals "$pushed" "README.md config.yml docs/guide.md models/Folder1/Readme.md models/Folder1/process1.bpmn models/Folder1/template.json models/Readme.md models/process.bpmn other.bpmn "
 
   # The repository's own README is unchanged, and the extracted ones have Web Modeler's content. That's compared with
   # what Web Modeler holds rather than files/Readme.md, because create_file doesn't upload a Markdown file's newlines

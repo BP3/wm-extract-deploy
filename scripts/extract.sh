@@ -14,13 +14,9 @@
 SCRIPT_DIR="$( cd "$( dirname "$0" )" && pwd )"
 . "${SCRIPT_DIR}"/functions.sh
 
-# The types of file extract writes, and in git mode deletes and adds again under MODEL_PATH: models, RPA scripts and
-# Web Modeler's README files (#51, #79)
-EXTRACTED_TYPES="bpmn dmn form rpa md"
-
 if [ -z "$NO_GIT" ]; then
-  # Git mode deletes every file of those types under MODEL_PATH, in subfolders too, so MODEL_PATH must be a folder of
-  # its own. At the root of the repository it would delete the repository's own README and docs (#79)
+  # Git mode replaces everything under MODEL_PATH with what is in Web Modeler, whatever its type, so MODEL_PATH must be
+  # a folder of its own. At the root of the repository it would delete the repository's own files (#79)
   if [ -z "$MODEL_PATH" ]; then
     echo "error: MODEL_PATH must be set when extract commits to git, to a folder for the extracted files" >&2
     exit 2
@@ -41,11 +37,8 @@ if [ -z "$NO_GIT" ]; then
   echo "Checkout branch: ${CICD_BRANCH}"
   git checkout -B "${CICD_BRANCH}"
 
-  # Delete the extracted files, so that deletions in Web Modeler reach git. The patterns are quoted so that git expands
-  # them rather than the shell, and git's '*' matches in subfolders too
-  for type in $EXTRACTED_TYPES; do
-    git rm -r -q --ignore-unmatch -- "${MODEL_PATH}/*.${type}"
-  done
+  # Delete everything committed under MODEL_PATH, so that deletions in Web Modeler reach git
+  git rm -r -q --ignore-unmatch -- "${MODEL_PATH}"
 elif [ "$MODEL_PATH" = "" ]; then
   MODEL_PATH=.
   echo "MODEL_PATH variable not set, defaulting to '$MODEL_PATH'"
@@ -54,9 +47,9 @@ fi
 python "${SCRIPT_DIR}"/extract.py "$@"
 
 if [ -z "$NO_GIT" ]; then
-  for type in $EXTRACTED_TYPES; do
-    git add -- "${MODEL_PATH}/*.${type}" 2>/dev/null || true
-  done
+  # Everything extracted, whatever its type: Web Modeler's README files and connector templates as well as the models.
+  # Deploy chooses which of them go to the cluster
+  git add -A -- "${MODEL_PATH}" 2>/dev/null || true
   git add -- config.*  2>/dev/null || true
   git status
 
