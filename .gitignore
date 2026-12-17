@@ -7,6 +7,8 @@ config.yml
 
 integration-tests/extract-*/**
 integration-tests/deploy-*/**
+# extract-git-mode leaves a git repository in its folder, which the pattern above doesn't hide
+integration-tests/extract-git-mode/
 **/*.lst
 
 # Byte-compiled / optimized / DLL files
