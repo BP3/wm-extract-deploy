@@ -19,6 +19,7 @@ from oauthlib.oauth2 import BackendApplicationClient, OAuth2Error
 from requests_oauthlib import OAuth2Session
 
 from log_masking import add_secret
+from model_action import none_if_empty
 
 class AuthenticationError(Exception):
     def __init__(self, status_code = None, response_text = None):
@@ -63,10 +64,10 @@ class OAuth2:
 
         self.logger = logging.getLogger(type(self).__name__)
 
-        self.token_url = args.token_url
-        self.audience = args.audience
+        self.token_url = none_if_empty(args.token_url)
+        self.audience = none_if_empty(args.audience)
         self.grant_type = args.grant_type
-        self.scope = args.scope
+        self.scope = none_if_empty(args.scope)
         self.client_id = args.client_id
         self.client_secret = args.client_secret
         add_secret(self.client_secret)

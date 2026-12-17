@@ -29,6 +29,13 @@ def str_to_bool(value) -> bool:
         return False
     raise argparse.ArgumentTypeError(f"expected true or false, not '{value}'")
 
+def none_if_empty(value):
+    """configargparse passes an environment variable that is set but empty through as "", not None. CI systems give
+    a variable that references an undefined one an empty value, so treat an empty or blank setting as not set (#150)."""
+    if value is None or (isinstance(value, str) and value.strip() == ""):
+        return None
+    return value
+
 class ModelAction:
     parser = configargparse.ArgumentParser(add_help = False)
     parser.add_argument("--log-level", dest="log_level", help = "Log level", env_var = "LOG_LEVEL", default = "ERROR",

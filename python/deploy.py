@@ -79,10 +79,9 @@ class Deployment(ModelAction):
         self.cluster_password = args.cluster_password
         add_secret(self.cluster_password)
 
-        if args.tenant_ids is not None:
-            self.tenant_ids = args.tenant_ids.split(',')
-        else:
-            self.tenant_ids = None
+        # Blank entries are dropped, so an empty ZEEBE_TENANT_IDS means no tenants rather than a tenant named '' (#150)
+        tenant_ids = [tenant.strip() for tenant in (args.tenant_ids or "").split(",") if tenant.strip()]
+        self.tenant_ids = tenant_ids or None
         self.continue_on_error = args.continue_on_error
 
         self.zeebe_client = None

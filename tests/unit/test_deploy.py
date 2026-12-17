@@ -242,6 +242,39 @@ def test_each_tenant_gets_its_own_deployment(channels, tmp_path):
     assert all(len(files) == 2 for files, _ in deployments)
 
 
+@pytest.mark.parametrize("tenant_ids", ["", " ", ",", " , "])
+def test_empty_tenant_ids_deploy_without_a_tenant(channels, tmp_path, tenant_ids):
+    # #150: an empty ZEEBE_TENANT_IDS gave [''], one deployment to a tenant named ''
+    write_models(tmp_path, "a.bpmn")
+    deployment = Deployment(make_args(model_path=str(tmp_path), cluster_host="zeebe.local", tenant_ids=tenant_ids))
+
+    asyncio.run(deployment.main())
+
+    assert [tenant for _, tenant in deployment.zeebe_client.deployments] == [None]
+
+
+def test_blank_tenant_ids_are_dropped_and_spaces_trimmed(channels, tmp_path):
+    write_models(tmp_path, "a.bpmn")
+    deployment = Deployment(make_args(model_path=str(tmp_path), cluster_host="zeebe.local",
+                                      tenant_ids=" tenant-a, ,tenant-b,"))
+
+    asyncio.run(deployment.main())
+
+    assert sorted(tenant for _, tenant in deployment.zeebe_client.deployments) == ["tenant-a", "tenant-b"]
+
+
+def test_empty_audience_and_scope_are_not_passed_on(channels):
+    deployment = Deployment(make_args(cluster_host="zeebe.local", client_id="id", client_secret="secret",
+                                      token_url="https://idp.example.com/token", audience="", scope=" "))
+
+    deployment.create_zeebe_client()
+
+    kind, kwargs = channels[0]
+    assert kind == "oauth2"
+    assert kwargs["audience"] is None
+    assert kwargs["scope"] is None
+
+
 def test_logs_the_tenant_it_deploys_to(channels, tmp_path, caplog):
     # #114: the tenant went into the message with str.format, leaving a %s with no argument, so each tenant's line
     # failed with "not enough arguments for format string" instead of being logged
