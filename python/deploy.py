@@ -13,22 +13,48 @@ from argparse import _MutuallyExclusiveGroup
 
 import configargparse
 import asyncio
+import base64
 import glob
 import humanize
 import os
 import logging
-from typing import List, cast
+from typing import List, Optional, cast
+import grpc
 from grpc.aio import AioRpcError
 from pyzeebe import (
     ZeebeClient,
     create_camunda_cloud_channel,
     create_insecure_channel,
-    create_oauth2_client_credentials_channel
+    create_oauth2_client_credentials_channel,
+    create_secure_channel
 )
-from pyzeebe.errors import ZeebeGatewayUnavailableError, ProcessInvalidError
+from pyzeebe.errors import ZeebeGatewayUnavailableError, ProcessInvalidError, UnknownGrpcStatusCodeError
 
+from log_masking import add_secret
 from model_action import ModelAction, str_to_bool
 from oauth import OAuth2
+
+class BasicAuthMetadataPlugin(grpc.AuthMetadataPlugin):
+    """Adds HTTP basic authentication to each gRPC call, as Camunda 8.8+ accepts when the cluster's own identity uses
+    the basic method."""
+
+    def __init__(self, username: str, password: str):
+        token = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+        self.metadata = (("authorization", f"Basic {token}"),)
+
+    def __call__(self, context: grpc.AuthMetadataContext, callback: grpc.AuthMetadataPluginCallback) -> None:
+        callback(self.metadata, None)
+
+
+def create_basic_auth_channel(grpc_address: str, username: str, password: str) -> grpc.aio.Channel:
+    """A TLS channel that sends the username and password with each call. gRPC only sends call credentials over a
+    secure channel, which also keeps the password from going over the network in clear. GRPC_DEFAULT_SSL_ROOTS_FILE_PATH
+    sets the CA to trust, as for OAuth."""
+    credentials = grpc.composite_channel_credentials(
+        grpc.ssl_channel_credentials(),
+        grpc.metadata_call_credentials(BasicAuthMetadataPlugin(username, password)))
+    return create_secure_channel(grpc_address=grpc_address, channel_credentials=credentials)
+
 
 class Deployment(ModelAction):
     logger = None
@@ -49,6 +75,9 @@ class Deployment(ModelAction):
             self.region = None
             self.cluster_host = args.cluster_host
             self.cluster_port = args.cluster_port
+        self.cluster_username = args.cluster_username
+        self.cluster_password = args.cluster_password
+        add_secret(self.cluster_password)
 
         # Blank entries are dropped, so an empty ZEEBE_TENANT_IDS means no tenants rather than a tenant named '' (#150)
         tenant_ids = [tenant.strip() for tenant in (args.tenant_ids or "").split(",") if tenant.strip()]
@@ -66,7 +95,13 @@ class Deployment(ModelAction):
                 region = self.region
             )
         elif self.cluster_host is not None and self.cluster_host != "":
-            if self.oauth.client_id:
+            if self.cluster_username:
+                grpc_channel = create_basic_auth_channel(
+                    grpc_address = self.cluster_host + ':' + str(self.cluster_port),
+                    username = self.cluster_username,
+                    password = self.cluster_password
+                )
+            elif self.oauth.client_id:
                 grpc_channel = create_oauth2_client_credentials_channel(
                     grpc_address = self.cluster_host + ':' + str(self.cluster_port),
                     client_id = self.oauth.client_id,
@@ -137,6 +172,29 @@ class Deployment(ModelAction):
         except ProcessInvalidError as ex:
             self.logger.error(cast(AioRpcError, ex.__cause__)._details)
             exit(3)
+        except UnknownGrpcStatusCodeError as ex:
+            code = ex.grpc_error.code()
+            if code == grpc.StatusCode.UNAUTHENTICATED:
+                self.logger.error("The cluster didn't accept WMED's credentials: %s", ex.grpc_error.details())
+                exit(3)
+            if code == grpc.StatusCode.PERMISSION_DENIED:
+                self.logger.error("The cluster accepted WMED's credentials, but they aren't allowed to deploy: %s",
+                                  ex.grpc_error.details())
+                exit(3)
+            raise
+
+    @staticmethod
+    def cluster_auth_error(args: configargparse.Namespace) -> Optional[str]:
+        """Checks the basic authentication settings against the others. Returns an error message, or None."""
+        if not args.cluster_username and not args.cluster_password:
+            return None
+        if not args.cluster_username or not args.cluster_password:
+            return "arguments --cluster-username and --cluster-password must be given together"
+        if args.cluster_id:
+            return "argument --cluster-username: not allowed with argument --cluster-id (SaaS uses OAuth2)"
+        if args.client_id:
+            return "argument --cluster-username: not allowed with argument --oauth2-client-id"
+        return None
 
     @staticmethod
     def add_deprecated_options(cluster_group: _MutuallyExclusiveGroup, cluster_secondary: _MutuallyExclusiveGroup):
@@ -172,6 +230,10 @@ if __name__ == "__main__":
     cluster_secondary.add_argument("--cluster-port", type=int, dest="cluster_port", help="For self managed",
                                    env_var="CLUSTER_PORT", default=26500)
     Deployment.add_deprecated_options(cluster_group, cluster_secondary)
+    parser.add_argument("--cluster-username", dest="cluster_username", env_var="CLUSTER_USERNAME",
+                        help="For self managed 8.8+ clusters using basic authentication (needs TLS)")
+    parser.add_argument("--cluster-password", dest="cluster_password", env_var="CLUSTER_PASSWORD",
+                        help="Password for --cluster-username")
     parser.add_argument("--tenant-ids", dest="tenant_ids", help="Comma separated list of tenant IDs", env_var="ZEEBE_TENANT_IDS")
     parser.add_argument("--continue-on-error", nargs="?", const=True, type=str_to_bool, dest="continue_on_error",
                         help="Continue deploying files even if one has errors", env_var="CONTINUE_ON_ERROR", default=False)
@@ -183,6 +245,11 @@ if __name__ == "__main__":
     if args.cluster_host is not None and args.cluster_port is None:
         parser.print_usage()
         print("error: argument --cluster-port is required with argument --cluster-host")
+        exit(2)
+    auth_error = Deployment.cluster_auth_error(args)
+    if auth_error is not None:
+        parser.print_usage()
+        print(f"error: {auth_error}")
         exit(2)
     if not os.path.exists(args.model_path):
         print(f"error: argument --model-path: invalid path: '{args.model_path}' does not exist")
