@@ -126,6 +126,22 @@ To verify before building this:
 - **Whether the ids match.** Is the project id WMED stores the same id that `hub.projectId` expects?
 - **Whether WMED's Web Modeler API calls (`/api/v1/...`) still work against Camunda Hub in 8.10.**
 
+### 6. Camunda 8.10 is the long-term target, reached one version at a time
+
+*Added 14 December 2026.*
+
+8.10 is the target, but it isn't a race. The first step is a thorough upgrade to 8.8: the test stacks, the deploy
+and extract suites, and whatever WMED needs to change for it (#123). Then 8.9, then 8.10. Each version is a step to
+get right, not one to skip past, and the test stacks move through 8.9 rather than jumping from 8.8 to 8.10.
+
+**Authentication.** On 8.8, WMED supports both 8.8's own identity (Orchestration Cluster Identity) and OIDC with
+Keycloak through Camunda Identity, in the short to medium term. WMED's only current customer is on Camunda
+Identity, so that stays supported until they move. The 8.8 tests cover both.
+
+**SaaS and multi-tenancy.** *Decided 13 December 2026.* The test pipeline can't use a real SaaS cluster, so tests run
+against a secured self-managed cluster instead (#142). No customer uses multi-tenancy, so no work goes into it for
+now.
+
 ## Deprecation
 
 *Added 18 November 2026.* Features and settings that the decisions above make candidates for deprecation. None has
@@ -158,14 +174,15 @@ been deprecated yet: this is a list to decide on, grouped by how firmly each one
 - **`ZEEBE_TENANT_IDS`.** The last setting with the `ZEEBE_` prefix. Rename it (to `TENANT_IDS`, say) and keep the
   old name as a deprecated alias, as the other renames did. Cosmetic.
 
+### Likely, after a final review
+
+- **`deploy templates` mode.** It uploads connector templates to Web Modeler and commits `config.*`. *Updated 14
+  December 2026:* we expect to deprecate it, but only after one final review of how people keep their connector
+  templates in source control, and whether Camunda Hub in 8.10 handles templates its own way. No new tests for it
+  until then.
+
 ### Need discussion
 
-- **Extract's git mode** (commit and push, with `CICD_PLATFORM`, `CICD_ACCESS_TOKEN`, `CICD_REPOSITORY_PATH`,
-  `CICD_SERVER_HOST`, `COMMIT_MSG` and `SKIP_CI`). Customers with source control are expected to use GitSync, and
-  the customer who is the reason extract stays has no source control, so uses `NO_GIT`. That makes git mode the part
-  of extract GitSync replaced. But maintenance only isn't the same as deprecated, and some customers may rely on it.
-- **`deploy templates` mode.** It uploads connector templates to Web Modeler and commits `config.*`. Nothing above
-  covers it. Find out whether anyone uses it, and whether Camunda Hub in 8.10 handles templates its own way.
 - **`OAUTH2_GRANT_TYPE=password`.** The password grant is being phased out in OAuth generally (OAuth 2.1 removes
   it). Low priority; we don't know whether any customer uses it.
 
@@ -173,6 +190,11 @@ been deprecated yet: this is a list to decide on, grouped by how firmly each one
 
 The `CI` entrypoint behaviour for GitLab, `NO_GIT` for extract (the customer without source control needs it),
 `MODEL_PATH`, `EXCLUDE`, and the remaining `OAUTH2_*` settings.
+
+**Extract's git mode** (commit and push, with `CICD_PLATFORM`, `CICD_ACCESS_TOKEN`, `CICD_REPOSITORY_PATH`,
+`CICD_SERVER_HOST`, `COMMIT_MSG` and `SKIP_CI`) is not a candidate either. *Decided 14 December 2026:* it was listed
+for discussion, because customers with source control are expected to use GitSync. It is hard to get right, but AI
+assistance may make it easier to improve, so it stays, under extract's maintenance-only rule.
 
 ### How to deprecate
 
@@ -221,6 +243,9 @@ Tested on Zeebe 8.7.5 and Camunda 8.10.7 in November 2026 (see `CLAUDE.md` for t
   - The comparisons are for learning, so they shouldn't fail the build on a difference; record the differences
     here instead. They also depend on #99, so that a broken comparison is noticed.
 
+  *Update, 14 December 2026:* still open. We don't yet know enough about what c8ctl can do to decide how WMED
+  relates to it, so the comparisons come first.
+
 - **Linked resources in changed-only mode.** If a changed file uses `bindingType="deployment"` for a call activity,
   business rule task or linked form, its target has to be in the same deployment on 8.10+, even when the target is
   unchanged. Changed-only mode must pull those targets in, which also gives them new versions. Should it follow
@@ -228,7 +253,8 @@ Tested on Zeebe 8.7.5 and Camunda 8.10.7 in November 2026 (see `CLAUDE.md` for t
 - **Version support.** The REST deploy and resource-content endpoints need 8.8 or later. Do we still need to
   support 8.7 or earlier clusters, and if so, do they keep the gRPC path or get Web Modeler compatible mode only?
   *Review comment on #103:* everything new from Camunda targets 8.8+, so lean towards 8.8+ only; customers on 8.7
-  and earlier keep using the current WMED release.
+  and earlier keep using the current WMED release. *Update, 14 December 2026:* see decision 6 for the path to 8.10.
+  Whether 8.7 keeps a gRPC path is still open.
 - **Deployment unit.** In Web Modeler compatible mode, is the unit the whole `MODEL_PATH`, or each directory
   (matching a Web Modeler project), as raised in issue #52? *Update, 12 November 2026:* Camunda now defines this.
   A Camunda project (called a process application before 8.10, when Web Modeler became part of Camunda Hub) is
@@ -250,7 +276,8 @@ Tested on Zeebe 8.7.5 and Camunda 8.10.7 in November 2026 (see `CLAUDE.md` for t
     small change, but extract is maintenance-only, so it's a judgement call.
   - Sources: Camunda docs "Projects" (`components/concepts/projects`) and c8ctl's `camunda.json` reference.
 - **Tenants.** Each tenant is deployed separately, so one can succeed while another fails. Is that acceptable, and
-  does changed-only mode compare per tenant?
+  does changed-only mode compare per tenant? *Update, 13 December 2026:* parked, since no customer uses
+  multi-tenancy (decision 6).
 - **Cost of downloading.** Changed-only mode downloads the latest version of every resource on each run. Is that
   acceptable for large projects? *Update, 7 November 2026:* Joe asked Camunda informally for an API that returns a
   resource's hash, and they didn't seem interested, so downloading is the approach to plan around. Ways to reduce

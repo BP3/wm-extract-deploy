@@ -32,6 +32,8 @@ def make_args(**overrides) -> argparse.Namespace:
         cluster_region=None,
         cluster_host=None,
         cluster_port=26500,
+        cluster_username=None,
+        cluster_password=None,
         tenant_ids=None,
         continue_on_error=False,
         client_id=None,
@@ -82,6 +84,7 @@ def channels(monkeypatch):
     monkeypatch.setattr(deploy, "create_camunda_cloud_channel", channel("saas"))
     monkeypatch.setattr(deploy, "create_oauth2_client_credentials_channel", channel("oauth2"))
     monkeypatch.setattr(deploy, "create_insecure_channel", channel("insecure"))
+    monkeypatch.setattr(deploy, "create_basic_auth_channel", channel("basic"))
     monkeypatch.setattr(deploy, "ZeebeClient", FakeZeebeClient)
     return made
 
@@ -126,6 +129,47 @@ def test_cluster_host_without_client_id_connects_insecurely(channels):
     deployment.create_zeebe_client()
 
     assert channels == [("insecure", dict(grpc_address="zeebe.local:26500"))]
+
+
+def test_cluster_host_with_username_connects_with_basic_auth(channels):
+    deployment = Deployment(make_args(cluster_host="zeebe.local", cluster_port=26501,
+                                      cluster_username="demo", cluster_password="secret"))
+
+    deployment.create_zeebe_client()
+
+    assert channels == [("basic", dict(grpc_address="zeebe.local:26501", username="demo", password="secret"))]
+
+
+def test_basic_auth_metadata():
+    plugin = deploy.BasicAuthMetadataPlugin("demo", "pa:ss")
+    sent = []
+
+    plugin(None, lambda metadata, error: sent.append((metadata, error)))
+
+    # base64 of "demo:pa:ss"; only the first colon separates the username from the password
+    assert sent == [((("authorization", "Basic ZGVtbzpwYTpzcw=="),), None)]
+
+
+# Checking the basic authentication settings
+
+@pytest.mark.parametrize("settings", [
+    dict(),
+    dict(cluster_host="zeebe.local", cluster_username="demo", cluster_password="secret"),
+    dict(cluster_host="zeebe.local", client_id="id", client_secret="secret"),
+])
+def test_cluster_auth_settings_allowed(settings):
+    assert Deployment.cluster_auth_error(make_args(**settings)) is None
+
+
+@pytest.mark.parametrize("settings, message", [
+    (dict(cluster_username="demo"), "must be given together"),
+    (dict(cluster_password="secret"), "must be given together"),
+    (dict(cluster_id="abc-123", cluster_username="demo", cluster_password="secret"), "--cluster-id"),
+    (dict(cluster_host="zeebe.local", cluster_username="demo", cluster_password="secret", client_id="id"),
+     "--oauth2-client-id"),
+])
+def test_cluster_auth_settings_refused(settings, message):
+    assert message in Deployment.cluster_auth_error(make_args(**settings))
 
 
 @pytest.mark.parametrize("cluster", [dict(), dict(cluster_host=""), dict(cluster_id="")])
@@ -277,3 +321,45 @@ def test_rejected_deployment_exits_with_3_and_logs_zeebes_error(channels, tmp_pa
         asyncio.run(deployment.main())
     assert exited.value.code == 3
     assert "a.bpmn is invalid" in caplog.text
+
+
+class FakeRpcError:
+    """Stands in for the grpc.aio.AioRpcError inside pyzeebe's UnknownGrpcStatusCodeError."""
+
+    def __init__(self, code, details):
+        self._code = code
+        self._details = details
+        self._debug_error_string = ""
+
+    def code(self):
+        return self._code
+
+    def details(self):
+        return self._details
+
+
+@pytest.mark.parametrize("code, message", [
+    (deploy.grpc.StatusCode.UNAUTHENTICATED, "didn't accept WMED's credentials: Invalid credentials"),
+    (deploy.grpc.StatusCode.PERMISSION_DENIED, "aren't allowed to deploy: Invalid credentials"),
+])
+def test_refused_credentials_exit_with_3_and_say_why(channels, tmp_path, monkeypatch, caplog, code, message):
+    caplog.set_level(logging.ERROR)
+    write_models(tmp_path, "a.bpmn")
+    refused = deploy.UnknownGrpcStatusCodeError(FakeRpcError(code, "Invalid credentials"))
+    monkeypatch.setattr(deploy, "ZeebeClient", lambda channel: FakeZeebeClient(channel, deploy_error=refused))
+    deployment = Deployment(make_args(model_path=str(tmp_path), cluster_host="zeebe.local"))
+
+    with pytest.raises(SystemExit) as exited:
+        asyncio.run(deployment.main())
+    assert exited.value.code == 3
+    assert message in caplog.text
+
+
+def test_other_unknown_grpc_errors_are_not_caught(channels, tmp_path, monkeypatch):
+    write_models(tmp_path, "a.bpmn")
+    other = deploy.UnknownGrpcStatusCodeError(FakeRpcError(deploy.grpc.StatusCode.INTERNAL, "boom"))
+    monkeypatch.setattr(deploy, "ZeebeClient", lambda channel: FakeZeebeClient(channel, deploy_error=other))
+    deployment = Deployment(make_args(model_path=str(tmp_path), cluster_host="zeebe.local"))
+
+    with pytest.raises(deploy.UnknownGrpcStatusCodeError):
+        asyncio.run(deployment.main())

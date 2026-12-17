@@ -66,11 +66,12 @@ get_token () {
 }
 
 # Zeebe reports ready before its gateway knows a leader for each partition, and a deploy in that gap is rejected with
-# "partition 1 is currently INACTIVE with no leader". So also wait until the gateway's topology (REST, which needs no
-# token for this) shows a healthy leader for every partition
+# "partition 1 is currently INACTIVE with no leader". So also wait until the gateway's topology (REST, which needs a
+# token, as the deploy stack's Zeebe has authentication on) shows a healthy leader for every partition
 zeebe_ready () {
   curl -sf http://localhost:9600/actuator/health/readiness > /dev/null &&
-  curl -sf http://localhost:8088/v2/topology | jq -e '
+  token=`get_token zeebe zecret` &&
+  curl -sf -H "Authorization: Bearer $token" http://localhost:8088/v2/topology | jq -e '
     .partitionsCount as $count
     | [.brokers[].partitions[] | select(.role == "leader" and .health == "healthy") | .partitionId] | unique
     | $count > 0 and length == $count'

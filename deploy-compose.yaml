@@ -16,7 +16,13 @@ services:
       - "9600:9600"
       - "8088:8080"
     environment: # https://docs.camunda.io/docs/self-managed/zeebe-deployment/configuration/environment-variables/
-      - ZEEBE_BROKER_GATEWAY_SECURITY_AUTHENTICATION_MODE=${ZEEBE_AUTHENTICATION_MODE}
+      # The deploy tests use authentication, as a secured self-managed cluster would. WMED's OAuth connection always uses
+      # TLS, so the gateway has TLS too, with a self-signed certificate made for these tests only (integration-tests/tls,
+      # valid until 2036). The other stacks take ZEEBE_AUTHENTICATION_MODE from .env
+      - ZEEBE_BROKER_GATEWAY_SECURITY_AUTHENTICATION_MODE=identity
+      - ZEEBE_BROKER_GATEWAY_SECURITY_ENABLED=true
+      - ZEEBE_BROKER_GATEWAY_SECURITY_CERTIFICATECHAINPATH=/usr/local/zeebe/tls/zeebe.crt
+      - ZEEBE_BROKER_GATEWAY_SECURITY_PRIVATEKEYPATH=/usr/local/zeebe/tls/zeebe.key
       - ZEEBE_BROKER_GATEWAY_SECURITY_AUTHENTICATION_IDENTITY_ISSUERBACKENDURL=http://keycloak:18080/auth/realms/camunda-platform
       - ZEEBE_BROKER_GATEWAY_SECURITY_AUTHENTICATION_IDENTITY_AUDIENCE=zeebe-api
       - ZEEBE_BROKER_GATEWAY_SECURITY_AUTHENTICATION_IDENTITY_BASEURL=http://identity:8084
@@ -47,6 +53,7 @@ services:
       start_period: 30s
     volumes:
       - zeebe:/usr/local/zeebe/data
+      - ./integration-tests/tls:/usr/local/zeebe/tls:ro
     networks:
       - camunda-platform
     depends_on:
@@ -59,7 +66,12 @@ services:
     ports:
       - "8081:8080"
     environment: # https://docs.camunda.io/docs/self-managed/operate-deployment/configuration/
+      # Operate needs Zeebe at startup, so it connects over TLS too. Netty's native OpenSSL (netty-tcnative) crashed
+      # Operate 8.7.5's JVM on arm64, so it uses Java's own TLS instead
       - CAMUNDA_OPERATE_ZEEBE_GATEWAYADDRESS=zeebe:26500
+      - CAMUNDA_OPERATE_ZEEBE_SECURE=true
+      - CAMUNDA_OPERATE_ZEEBE_CERTIFICATEPATH=/usr/local/operate/tls/zeebe.crt
+      - JAVA_TOOL_OPTIONS=-Dio.netty.handler.ssl.noOpenSsl=true -Dio.grpc.netty.shaded.io.netty.handler.ssl.noOpenSsl=true
       - ZEEBE_CLIENT_ID=${ZEEBE_CLIENT_ID}
       - ZEEBE_CLIENT_SECRET=${ZEEBE_CLIENT_SECRET}
       - ZEEBE_TOKEN_AUDIENCE=zeebe-api
@@ -98,6 +110,7 @@ services:
       start_period: 30s
     volumes:
       - operate_tmp:/tmp
+      - ./integration-tests/tls:/usr/local/operate/tls:ro
     networks:
       - camunda-platform
     depends_on:

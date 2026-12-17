@@ -27,7 +27,7 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
 ## Running locally
 
 - Python: use a virtualenv and `pip install -r requirements.txt`. The image's Python is in the `Dockerfile`'s `FROM`
-  line (3.13 at present); pyzeebe needs 3.9 or later.
+  line (3.15 at present); pyzeebe needs 3.9 or later.
 - To test deploy behaviour, a single `camunda/camunda:<version>` container is enough (gRPC on 26500). If the API
   rejects calls, set `CAMUNDA_SECURITY_AUTHENTICATION_UNPROTECTEDAPI=true`. Then run `python/deploy.py` with
   `CLUSTER_HOST=localhost` and `MODEL_PATH=<dir>`.
@@ -78,6 +78,14 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
   with `assert_success` (or `assert_equals` for an expected failure). Quote arguments to `assert_equals`. Operate shows a deployment a few seconds after it happens, so
   use `wait_for_process_definition` rather than searching once. Helpers are in `core-functions.sh`,
   `deploy-functions.sh` and `extract-functions.sh`.
+- The deploy stack's Zeebe has authentication (`identity`) and TLS on, as a secured self-managed cluster would; the
+  other stacks take `ZEEBE_AUTHENTICATION_MODE` from `.env`. WMED's OAuth connection always uses TLS, so the gateway
+  uses a self-signed certificate made for the tests (`integration-tests/tls`, valid until 2036). Operate needs Zeebe at
+  startup, so it connects over TLS too, with Java's own TLS (netty's native OpenSSL crashed it on arm64). Deploy tests
+  call `run_wmed_secured_deploy <work dir>`, which adds the OAuth settings, copies the certificate into the work dir and
+  sets `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` to it, and sets `OAUTHLIB_INSECURE_TRANSPORT=1` because the token URL is http.
+  It takes no mode, as the settings are Zeebe's and only deploy uses them. `run_wmed` stays without them, for the
+  extract tests and to test a deploy without credentials.
 - On the 8.7 stack, Operate shows processes and decisions, but nothing shows forms, so deploy tests read Zeebe's
   Elasticsearch exporter records (`zeebe-record_form_*`, `zeebe-record_deployment_*` on port 9200) for forms and for
   what went into a deployment. They're internal records, not an API: move these checks to `/v2` with Camunda 8.8+.
@@ -125,3 +133,7 @@ These shape the deploy design. Re-check them on new Camunda versions rather than
   copy it from an existing file and use the current year for new files.
 - Shell scripts are POSIX `sh` (the image is Alpine), not bash.
 - Match the existing style: logging via `self.logger`, options declared next to the class that uses them.
+- Everything logged goes through `SecretMaskingFilter` (`python/log_masking.py`, #97), because at `LOG_LEVEL=DEBUG`
+  requests_oauthlib logs the client secret and tokens. It masks tokens, `Authorization` values and named secrets by
+  pattern. Pass a new secret setting (a secret, password or token) to `add_secret` where it's read, as `OAuth2` does
+  for the client secret, so it's masked wherever it appears.
