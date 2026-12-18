@@ -148,7 +148,11 @@ class Deployment(ModelAction):
     async def main(self):
         # Types we need to support, according to:
         # https://docs.camunda.io/docs/next/apis-tools/zeebe-api/gateway-service/#input-deployresourcerequest
-        file_types = ("*.bpmn", "*.dmn", "*.form")
+        # RPA scripts (.rpa) deploy on 8.7 and later (#51). Extract also writes Web Modeler's README files (.md) and
+        # connector templates (.json), which belong in the repository but not on the cluster: 8.7 and 8.8 reject the
+        # whole deployment if it includes one, and 8.10 accepts them but WMED has no reason to send them. Check what a
+        # new Camunda version accepts before adding a type here.
+        file_types = ("*.bpmn", "*.dmn", "*.form", "*.rpa")
         files = []
         for file_type in file_types:
             files.extend(glob.glob(f"{self.model_path}/**/{file_type}", recursive=True))

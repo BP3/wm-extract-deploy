@@ -60,6 +60,7 @@ Given () {
   #   rules/discount.dmn            decision Decision_Discount
   #   forms/customer/details.form   form customer-details
   #   forms/order/details.form      form order-details (the same file name in another folder)
+  #   robots/hello.rpa              RPA script hello_rpa (#51)
   #   notes.md                      not a model. Zeebe rejects a whole deployment with an unknown resource type, so a
   #                                 successful deploy shows WMED left it out
   mkdir -p $TESTSDIR/$TESTNAME/deploy-files
@@ -92,11 +93,13 @@ Then () {
   expected_version=1
   get_access_token
 
-  # This test's deployment: all four models went in one deployment, and nothing else did
+  # This test's deployment: all five models went in one deployment, and nothing else did. Zeebe records RPA scripts
+  # as resources (resourceMetadata)
   wait_for_deployment_with_process "Process_ResourceTypes" "$deployment_before"
   deployed=$(echo "$response" | jq -r '[.hits.hits[0]._source.value |
-    (.processesMetadata[], .decisionRequirementsMetadata[], .formMetadata[]) | .resourceName] | sort | join(" ")')
-  assert_equals "$deployed" "approval.bpmn details.form details.form discount.dmn"
+    (.processesMetadata[], .decisionRequirementsMetadata[], .formMetadata[], .resourceMetadata[]) | .resourceName] |
+    sort | join(" ")')
+  assert_equals "$deployed" "approval.bpmn details.form details.form discount.dmn hello.rpa"
   versions=$(echo "$response" | jq -r '[.hits.hits[0]._source.value |
     (.processesMetadata[].version, .decisionsMetadata[].version, .formMetadata[].version)] | unique | join(" ")')
   assert_equals "$versions" "$expected_version"

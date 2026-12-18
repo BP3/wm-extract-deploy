@@ -194,14 +194,17 @@ def deployed_files(deployment):
     return sorted(path for files, _ in deployment.zeebe_client.deployments for path in files)
 
 
-def test_deploys_bpmn_dmn_and_form_files_in_subfolders_too(channels, tmp_path):
-    write_models(tmp_path, "a.bpmn", "rules/b.dmn", "forms/deep/c.form", "notes.md", "d.bpmn.bak")
+def test_deploys_bpmn_dmn_form_and_rpa_files_in_subfolders_too(channels, tmp_path):
+    # README.md and other .md or .json files are left out, because 8.7 and 8.8 reject a deployment that has one (#51)
+    write_models(tmp_path, "a.bpmn", "rules/b.dmn", "forms/deep/c.form", "robots/d.rpa",
+                 "README.md", "docs/notes.md", "data.json", "e.bpmn.bak")
     deployment = Deployment(make_args(model_path=str(tmp_path), cluster_host="zeebe.local"))
 
     asyncio.run(deployment.main())
 
     assert deployed_files(deployment) == sorted(str(tmp_path / path)
-                                                for path in ("a.bpmn", "rules/b.dmn", "forms/deep/c.form"))
+                                                for path in ("a.bpmn", "rules/b.dmn", "forms/deep/c.form",
+                                                             "robots/d.rpa"))
 
 
 def test_deploys_everything_in_one_deployment(channels, tmp_path):
