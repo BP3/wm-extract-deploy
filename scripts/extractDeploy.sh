@@ -27,6 +27,7 @@ Available Modes:
   extract            Extracts the assets from a web modeler project, and commits them to the repository
   deploy             Deploys the assets from the repository to the specified Zeebe cluster
   deploy templates   Deploys the Connector templates from the repository into Web Modeler
+  sbom               Prints the image's software bill of materials (SPDX JSON)
 
 The configuration options for the commands are defined in environment variables as this is intended to run as part of a CI/CD pipeline.
 See https://github.com/BP3/wm-extract-deploy for more details.
@@ -53,6 +54,15 @@ case "${mode}" in
         echo "mode = 'deploy'"
         "${SCRIPT_DIR}"/deploy.sh "$@"
       fi
+      ;;
+    sbom)
+      # The SBOM is made when the image is built (see the Dockerfile), so there's none when running from a checkout.
+      # Print nothing else, so the output can be redirected to a file
+      if [ ! -f /sbom.json ]; then
+        echo "No SBOM found: /sbom.json is only in the image" >&2
+        exit 1
+      fi
+      cat /sbom.json
       ;;
     help)
       usage

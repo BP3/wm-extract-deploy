@@ -14,7 +14,11 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
 ## How it runs
 
 - Entry point: `docker-entrypoint.sh` → `scripts/extractDeploy.sh <mode>` → `scripts/<mode>.sh` → `python/<mode>.py`.
-  Modes are `extract`, `deploy` and `deploy templates`.
+  Modes are `extract`, `deploy` and `deploy templates`, plus `sbom`, which prints the image's SBOM.
+- The image carries an SPDX JSON SBOM of itself at `/sbom.json` (#151). The `Dockerfile` makes it in the build: Syft
+  (`anchore/syft`, kept current by Renovate) scans the `app` stage's filesystem, so it lists the Alpine packages,
+  Python and the pip packages, and the final stage is `app` plus that file. There's none when running from a checkout.
+  CI checks it with `integration-tests/check-sbom.sh <image>`, which needs no compose stack.
 - If `CI` is set, the entrypoint just execs a shell, because GitLab pipes the job script into it.
 - Configuration comes from environment variables. Each option is declared once with `configargparse` (`env_var=`),
   and shared options live in `ModelAction.parser` and `OAuth2.parser`. Keep the deprecated aliases working

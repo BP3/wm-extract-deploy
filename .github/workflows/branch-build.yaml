@@ -85,6 +85,9 @@ jobs:
       - name: Pull image to test
         run: docker pull "$GITHUB_IMAGE_NAME:$IMAGE_TAG"
 
+      - name: Check the image's SBOM
+        run: integration-tests/check-sbom.sh "$GITHUB_IMAGE_NAME:$IMAGE_TAG"
+
       - name: Run extract tests
         run: integration-tests/test-runner.sh "$IMAGE_TAG" extract-compose.yaml
 
