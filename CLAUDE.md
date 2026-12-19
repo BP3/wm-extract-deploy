@@ -86,6 +86,16 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
   sets `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` to it, and sets `OAUTHLIB_INSECURE_TRANSPORT=1` because the token URL is http.
   It takes no mode, as the settings are Zeebe's and only deploy uses them. `run_wmed` stays without them, for the
   extract tests and to test a deploy without credentials.
+- The deploy tests also run on Camunda 8.8 (#123), with `deploy-8.8-compose.yaml` in place of `deploy-compose.yaml`:
+  `integration-tests/test-runner.sh local deploy-8.8-compose.yaml`. The runner reads `.env-8.8` for `*-8.8-compose.yaml`
+  files. The 8.8 stack gives the tests the same connection details as 8.7, so the helpers don't change: Keycloak
+  (Camunda's 26, realm imported from `integration-tests/keycloak-8.8`) on 18080 under `/auth` with the `zeebe` client
+  and `zeebe-api` audience, gRPC with TLS on 26500, and the `camunda` container's 8080 mapped to both 8081 (Operate v1)
+  and 8088 (REST). The cluster checks tokens itself (OIDC), not through Management Identity. Tokens name
+  `localhost:18080` as their issuer, which the container can't reach, so the cluster gets no issuer URI (it would
+  fetch it at startup and fail), only Keycloak's JWKS and token endpoints at `keycloak:18080`. On 8.8 the old Zeebe
+  Elasticsearch exporter only exports what Optimize needs unless `ARGS_INCLUDEENABLEDRECORDS=true`, which the form
+  checks need.
 - On the 8.7 stack, Operate shows processes and decisions, but nothing shows forms, so deploy tests read Zeebe's
   Elasticsearch exporter records (`zeebe-record_form_*`, `zeebe-record_deployment_*` on port 9200) for forms and for
   what went into a deployment. They're internal records, not an API: move these checks to `/v2` with Camunda 8.8+.
