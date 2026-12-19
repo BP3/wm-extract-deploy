@@ -33,6 +33,8 @@ class MultipleFoundError(Exception):
 
 class WebModeler:
     __SAAS_HOST: str = 'modeler.cloud.camunda.io'
+    # The audience of a token for the Web Modeler API on Camunda SaaS
+    __SAAS_AUDIENCE: str = 'api.cloud.camunda.io'
 
     logger = None
 
@@ -71,11 +73,17 @@ class WebModeler:
 
         self.__wm_api_url = f"{self.protocol}://{self.wm_host}/api/v1"
 
+        # OAUTH2_AUDIENCE and OAUTH2_SCOPE win when they're set. Otherwise OAUTH_PLATFORM (deprecated) picks a default:
+        # Entra's scope for the client, or for Camunda SaaS the audience Camunda documents for the Web Modeler API. A
+        # self-managed Web Modeler needs no audience (Camunda's docs send none to Keycloak), and an identity provider
+        # can reject one it doesn't know, so none is sent unless it's set
         match args.oauth2_platform:
             case 'ENTRA':
-                self.oauth.scope = self.oauth.client_id + "/.default"
+                if self.oauth.scope is None:
+                    self.oauth.scope = self.oauth.client_id + "/.default"
             case 'KEYCLOAK':
-                self.oauth.audience = "api." + self.wm_host
+                if self.oauth.audience is None and self.wm_host == WebModeler.__SAAS_HOST:
+                    self.oauth.audience = WebModeler.__SAAS_AUDIENCE
             case _:
                 raise ValueError(args.oauth2_platform + ' is not a supported authentication platform type.')
 

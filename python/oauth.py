@@ -83,9 +83,10 @@ class OAuth2:
 
     def authenticate(self) -> None:
         try:
-            data = {
-                "grant_type": self.grant_type,
-            }
+            # Extra form fields for the token request. BackendApplicationClient sends grant_type=client_credentials
+            # itself. fetch_token takes them as keyword arguments: passed as kwargs=data, they went as one field named
+            # "kwargs", so the audience was never sent (#153)
+            data = {}
             if self.audience is not None:
                 data["audience"] = self.audience
             client = BackendApplicationClient(client_id=self.client_id, scope=self.scope)
@@ -93,7 +94,7 @@ class OAuth2:
             os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
             self.__access_token = oauth.fetch_token(token_url=self.token_url,
                                                     client_secret=self.client_secret,
-                                                    kwargs=data)["access_token"]
+                                                    **data)["access_token"]
         except OAuth2Error as ex:
             self.logger.exception("Error while authenticating")
             exit(3)
