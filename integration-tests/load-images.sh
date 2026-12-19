@@ -30,9 +30,21 @@ pull_images () (
   done
 )
 
+# Usage: integration-tests/load-images.sh [compose file]...
+# Pulls the images of the compose files given, or of every compose file. CI's integration jobs each run one stack, so
+# each pulls only that stack's images.
+if [ $# -gt 0 ]; then
+  files="$*"
+else
+  files=`ls *-compose.yaml`
+fi
+
 # The 8.7 compose files read their versions from .env, the Camunda 8.8 ones (*-8.8-compose.yaml) from .env-8.8
-pull_images .env `ls *-compose.yaml | grep -v -- '-8\.8-compose\.yaml$'`
-compose_88=`ls *-8.8-compose.yaml 2>/dev/null || true`
+compose_87=`for f in $files; do echo $f; done | grep -v -- '-8\.8-compose\.yaml$' || true`
+compose_88=`for f in $files; do echo $f; done | grep -- '-8\.8-compose\.yaml$' || true`
+if [ -n "$compose_87" ]; then
+  pull_images .env $compose_87
+fi
 if [ -n "$compose_88" ]; then
   pull_images .env-8.8 $compose_88
 fi

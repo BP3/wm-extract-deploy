@@ -104,8 +104,10 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
   note the latest deployment before deploying and wait for a newer one (`latest_deployment_key_with_process`,
   `wait_for_deployment_with_process`), as `deploy-resource-types.sh` does.
 - Needs `jq`, `yq` (mikefarah's) and `xmllint` on the host.
-- CI (`.github/workflows/branch-build.yaml`) builds the branch image, then runs the extract and deploy suites. It
-  runs on pull requests (and manually), not on a plain push. Alongside, the `measure-coverage` job runs both suites in
+- CI (`.github/workflows/branch-build.yaml`) builds the branch image, then runs the integration tests as one job per
+  stack, in a matrix: the extract suite on 8.7, and the deploy suite on 8.7 and 8.8 (#123). Each job pulls only its
+  stack's images (`integration-tests/load-images.sh <compose file>`). It runs on pull requests (and manually), not on
+  a plain push. Alongside, the `measure-coverage` job runs both 8.7 suites (8.8 runs the same Python code) in
   local mode with `WMED_COVERAGE=true`, writes the coverage table to the run's summary page, uploads the HTML report as
   the `coverage-html` artifact, and comments the figures on the PR (`orgoro/coverage`). It fails if a test fails, or
   if overall coverage is below 60% (`thresholdAll` in the workflow; a starting point, to review as the tests grow). The PR comment step
