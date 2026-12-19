@@ -96,6 +96,12 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
   fetch it at startup and fail), only Keycloak's JWKS and token endpoints at `keycloak:18080`. On 8.8 the old Zeebe
   Elasticsearch exporter only exports what Optimize needs unless `ARGS_INCLUDEENABLEDRECORDS=true`, which the form
   checks need.
+- `deploy-basic-8.8-compose.yaml` is the same 8.8 cluster with its own identity: basic authentication and no Keycloak,
+  with a user `wmed` / `wmed-secret` given the admin role. The runner sets `CLUSTER_AUTH=basic` for it (`oidc` for
+  the others), and the helpers in `deploy-functions.sh` follow it: `run_wmed_secured_deploy` gives WMED
+  `CLUSTER_USERNAME` and `CLUSTER_PASSWORD` (#146) instead of the OAuth settings, and the Operate and REST calls use
+  `cluster_auth_header` (basic, or the bearer token from `get_access_token`). So the deploy tests run unchanged on all
+  three deploy stacks.
 - On the 8.7 stack, Operate shows processes and decisions, but nothing shows forms, so deploy tests read Zeebe's
   Elasticsearch exporter records (`zeebe-record_form_*`, `zeebe-record_deployment_*` on port 9200) for forms and for
   what went into a deployment. They're internal records, not an API: move these checks to `/v2` with Camunda 8.8+.
@@ -105,7 +111,8 @@ offer a Web Modeler compatible atomic mode and a changed-only mode, and a move f
   `wait_for_deployment_with_process`), as `deploy-resource-types.sh` does.
 - Needs `jq`, `yq` (mikefarah's) and `xmllint` on the host.
 - CI (`.github/workflows/branch-build.yaml`) builds the branch image, then runs the integration tests as one job per
-  stack, in a matrix: the extract suite on 8.7, and the deploy suite on 8.7 and 8.8 (#123). Each job pulls only its
+  stack, in a matrix: the extract suite on 8.7, and the deploy suite on 8.7 and on 8.8 with OIDC and with basic auth
+  (#123). Each job pulls only its
   stack's images (`integration-tests/load-images.sh <compose file>`). It runs on pull requests (and manually), not on
   a plain push. Alongside, the `measure-coverage` job runs both 8.7 suites (8.8 runs the same Python code) in
   local mode with `WMED_COVERAGE=true`, writes the coverage table to the run's summary page, uploads the HTML report as

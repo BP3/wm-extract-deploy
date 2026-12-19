@@ -1,0 +1,93 @@
+# The deploy tests' stack on Camunda 8.8 with its own identity (#123, stage 3), used with
+# 'docker compose --env-file .env-8.8'. The cluster checks users and passwords itself (basic authentication), so there
+# is no Keycloak: WMED connects with CLUSTER_USERNAME and CLUSTER_PASSWORD (#146), and the tests call Operate's v1
+# API and the REST API with basic auth. deploy-8.8-compose.yaml is the same cluster with OIDC against Keycloak.
+#
+# Otherwise the tests see the same connection details as on the other deploy stacks:
+# - the gateway on 26500, with authentication and TLS on, using the test certificate in integration-tests/tls
+# - Operate's v1 API on 8081 and the REST API on 8088, both served by the camunda container on 8080
+# - Zeebe's Elasticsearch exporter records in Elasticsearch on 9200
+#
+# The test-runner reads it with .env-8.8, as its name ends in -8.8-compose.yaml, and tells the tests to use basic
+# authentication (CLUSTER_AUTH=basic), as its name starts with deploy-basic.
+
+services:
+
+  camunda: # Zeebe, Operate, Tasklist and the cluster's own Identity in one image
+    image: ${CAMUNDA_REGISTRY}/camunda:${CAMUNDA_VERSION}
+    container_name: camunda
+    ports:
+      - "26500:26500"
+      - "9600:9600"
+      - "8081:8080"
+      - "8088:8080"
+    environment:
+      - CAMUNDA_SECURITY_AUTHENTICATION_METHOD=basic
+      - CAMUNDA_SECURITY_AUTHENTICATION_UNPROTECTEDAPI=false
+      - CAMUNDA_SECURITY_AUTHORIZATIONS_ENABLED=true
+      # The user WMED and the tests connect as, with the admin role so it can deploy and read Operate
+      - CAMUNDA_SECURITY_INITIALIZATION_USERS_0_USERNAME=wmed
+      - CAMUNDA_SECURITY_INITIALIZATION_USERS_0_PASSWORD=wmed-secret
+      - CAMUNDA_SECURITY_INITIALIZATION_USERS_0_NAME=WMED
+      - CAMUNDA_SECURITY_INITIALIZATION_USERS_0_EMAIL=wmed@example.com
+      - CAMUNDA_SECURITY_INITIALIZATION_DEFAULTROLES_ADMIN_USERS_0=wmed
+      - CAMUNDA_API_GRPC_SSL_ENABLED=true
+      - CAMUNDA_API_GRPC_SSL_CERTIFICATE=/usr/local/camunda/tls/zeebe.crt
+      - CAMUNDA_API_GRPC_SSL_CERTIFICATEPRIVATEKEY=/usr/local/camunda/tls/zeebe.key
+      - CAMUNDA_DATA_SECONDARYSTORAGE_TYPE=elasticsearch
+      - CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_URL=http://elasticsearch:9200
+      # The old Zeebe Elasticsearch exporter isn't on by default on 8.8. The deploy tests read its records
+      # (zeebe-record_*) for forms and for what went into a deployment, as on 8.7
+      - ZEEBE_BROKER_EXPORTERS_ELASTICSEARCH_CLASSNAME=io.camunda.zeebe.exporter.ElasticsearchExporter
+      - ZEEBE_BROKER_EXPORTERS_ELASTICSEARCH_ARGS_URL=http://elasticsearch:9200
+      - ZEEBE_BROKER_EXPORTERS_ELASTICSEARCH_ARGS_BULK_SIZE=1
+      # On 8.8 the exporter only exports the records Optimize needs, which leaves out forms, unless told to export
+      # every record type it has enabled
+      - ZEEBE_BROKER_EXPORTERS_ELASTICSEARCH_ARGS_INCLUDEENABLEDRECORDS=true
+      # allow running with low disk space
+      - ZEEBE_BROKER_DATA_DISKUSAGECOMMANDWATERMARK=0.998
+      - ZEEBE_BROKER_DATA_DISKUSAGEREPLICATIONWATERMARK=0.999
+      - "JAVA_TOOL_OPTIONS=-Xms512m -Xmx512m"
+    restart: on-failure
+    volumes:
+      - camunda:/usr/local/camunda/data
+      - ./integration-tests/tls:/usr/local/camunda/tls:ro
+    networks:
+      - camunda-platform
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  elasticsearch: # https://hub.docker.com/_/elasticsearch
+    image: ${ELASTIC_REGISTRY}/elasticsearch:${ELASTIC_VERSION}
+    container_name: elasticsearch
+    ports:
+      - "9200:9200"
+    environment:
+      - bootstrap.memory_lock=true
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      # allow running with low disk space
+      - cluster.routing.allocation.disk.threshold_enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - elastic:/usr/share/elasticsearch/data
+    networks:
+      - camunda-platform
+
+volumes:
+  camunda:
+  elastic:
+
+networks:
+  camunda-platform:
