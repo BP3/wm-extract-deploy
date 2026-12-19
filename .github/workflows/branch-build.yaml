@@ -52,8 +52,20 @@ jobs:
       - name: Run unit tests
         run: python -m pytest
 
+  # One job per stack, so each runs on its own runner: the 8.8 stack (#123) adds runner time but not wall-clock time.
+  # fail-fast is off so that one stack's failure doesn't cancel the others' runs
   run-integration-tests:
-    name: Run Integration tests
+    name: Run Integration tests (${{ matrix.stack }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stack: 8.7 extract
+            compose-file: extract-compose.yaml
+          - stack: 8.7 deploy
+            compose-file: deploy-compose.yaml
+          - stack: 8.8 deploy
+            compose-file: deploy-8.8-compose.yaml
     permissions:
       contents: read
       packages: read
@@ -79,17 +91,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Pre-fetch the images we want to use
-        run: integration-tests/load-images.sh
+      - name: Pre-fetch the stack's images
+        run: integration-tests/load-images.sh "${{ matrix.compose-file }}"
 
       - name: Pull image to test
         run: docker pull "$GITHUB_IMAGE_NAME:$IMAGE_TAG"
 
-      - name: Run extract tests
-        run: integration-tests/test-runner.sh "$IMAGE_TAG" extract-compose.yaml
-
-      - name: Run deploy tests
-        run: integration-tests/test-runner.sh "$IMAGE_TAG" deploy-compose.yaml
+      - name: Run the tests
+        run: integration-tests/test-runner.sh "$IMAGE_TAG" "${{ matrix.compose-file }}"
 
   # Runs the same suites as run-integration-tests, but from the checkout (WMED_RUN=local) with coverage measured
   # (WMED_COVERAGE=true), so it needs no image and runs alongside them. Image mode stays the real check of the image;
@@ -145,8 +154,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Coverage stays on the 8.7 stacks until 8.7 is dropped (#123): 8.8 runs the same Python code
       - name: Pre-fetch the images we want to use
-        run: integration-tests/load-images.sh
+        run: integration-tests/load-images.sh extract-compose.yaml deploy-compose.yaml
 
       # In local mode the image tag argument isn't used
       - name: Run extract tests
