@@ -83,9 +83,7 @@ class OAuth2:
 
     def authenticate(self) -> None:
         try:
-            # Extra form fields for the token request. BackendApplicationClient sends grant_type=client_credentials
-            # itself. fetch_token takes them as keyword arguments: passed as kwargs=data, they went as one field named
-            # "kwargs", so the audience was never sent (#153)
+            # Extra form fields for the token request. BackendApplicationClient sends grant_type=client_credentials itself
             data = {}
             if self.audience is not None:
                 data["audience"] = self.audience
