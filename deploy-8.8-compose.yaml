@@ -1,0 +1,120 @@
+# The deploy tests' stack on Camunda 8.8 (#123), used with 'docker compose --env-file .env-8.8'. It runs alongside
+# deploy-compose.yaml (8.7) until the two are proven equivalent, then 8.7 is dropped.
+#
+# The tests see the same connection details as on 8.7, so the helpers don't change with the stack:
+# - Keycloak on port 18080 under /auth, with the realm camunda-platform and the client zeebe / zecret, whose tokens
+#   have the audience zeebe-api (integration-tests/keycloak-8.8, imported at startup)
+# - the gateway on 26500, with authentication and TLS on, using the test certificate in integration-tests/tls
+# - Operate's v1 API on 8081 and the REST API on 8088: on 8.8 both are served by the camunda container on 8080
+# - Zeebe's Elasticsearch exporter records in Elasticsearch on 9200
+#
+# On 8.8 the orchestration cluster checks tokens itself, against Keycloak (OIDC), rather than through Management
+# Identity as on 8.7. This is the OIDC setup; 8.8's own users (basic authentication) come later.
+
+services:
+
+  camunda: # Zeebe, Operate, Tasklist and the cluster's own Identity in one image
+    image: ${CAMUNDA_REGISTRY}/camunda:${CAMUNDA_VERSION}
+    container_name: camunda
+    ports:
+      - "26500:26500"
+      - "9600:9600"
+      - "8081:8080"
+      - "8088:8080"
+    environment:
+      - CAMUNDA_SECURITY_AUTHENTICATION_METHOD=oidc
+      - CAMUNDA_SECURITY_AUTHENTICATION_UNPROTECTEDAPI=false
+      - CAMUNDA_SECURITY_AUTHORIZATIONS_ENABLED=true
+      - CAMUNDA_SECURITY_AUTHENTICATION_OIDC_CLIENTID=orchestration
+      - CAMUNDA_SECURITY_AUTHENTICATION_OIDC_CLIENTSECRET=orchestration-secret
+      # WMED and the tests get their tokens from Keycloak on localhost, so that is the tokens' issuer. Inside this
+      # container Keycloak is at keycloak:18080, so the cluster is given Keycloak's endpoints there instead of an
+      # issuer URI, which it would fetch at startup and fail to reach
+      - CAMUNDA_SECURITY_AUTHENTICATION_OIDC_JWKSETURI=http://keycloak:18080/auth/realms/camunda-platform/protocol/openid-connect/certs
+      - CAMUNDA_SECURITY_AUTHENTICATION_OIDC_AUTHORIZATIONURI=http://localhost:18080/auth/realms/camunda-platform/protocol/openid-connect/auth
+      - CAMUNDA_SECURITY_AUTHENTICATION_OIDC_TOKENURI=http://keycloak:18080/auth/realms/camunda-platform/protocol/openid-connect/token
+      - CAMUNDA_SECURITY_AUTHENTICATION_OIDC_AUDIENCES_0=zeebe-api
+      - CAMUNDA_SECURITY_AUTHENTICATION_OIDC_CLIENTIDCLAIM=azp
+      - CAMUNDA_SECURITY_AUTHENTICATION_OIDC_USERNAMECLAIM=preferred_username
+      # The zeebe client, which WMED and the tests use, needs a role to deploy and to read Operate
+      - CAMUNDA_SECURITY_INITIALIZATION_DEFAULTROLES_ADMIN_CLIENTS_0=zeebe
+      - CAMUNDA_API_GRPC_SSL_ENABLED=true
+      - CAMUNDA_API_GRPC_SSL_CERTIFICATE=/usr/local/camunda/tls/zeebe.crt
+      - CAMUNDA_API_GRPC_SSL_CERTIFICATEPRIVATEKEY=/usr/local/camunda/tls/zeebe.key
+      - CAMUNDA_DATA_SECONDARYSTORAGE_TYPE=elasticsearch
+      - CAMUNDA_DATA_SECONDARYSTORAGE_ELASTICSEARCH_URL=http://elasticsearch:9200
+      # The old Zeebe Elasticsearch exporter isn't on by default on 8.8. The deploy tests read its records
+      # (zeebe-record_*) for forms and for what went into a deployment, as on 8.7
+      - ZEEBE_BROKER_EXPORTERS_ELASTICSEARCH_CLASSNAME=io.camunda.zeebe.exporter.ElasticsearchExporter
+      - ZEEBE_BROKER_EXPORTERS_ELASTICSEARCH_ARGS_URL=http://elasticsearch:9200
+      - ZEEBE_BROKER_EXPORTERS_ELASTICSEARCH_ARGS_BULK_SIZE=1
+      # On 8.8 the exporter only exports the records Optimize needs, which leaves out forms, unless told to export
+      # every record type it has enabled
+      - ZEEBE_BROKER_EXPORTERS_ELASTICSEARCH_ARGS_INCLUDEENABLEDRECORDS=true
+      # allow running with low disk space
+      - ZEEBE_BROKER_DATA_DISKUSAGECOMMANDWATERMARK=0.998
+      - ZEEBE_BROKER_DATA_DISKUSAGEREPLICATIONWATERMARK=0.999
+      - "JAVA_TOOL_OPTIONS=-Xms512m -Xmx512m"
+    restart: on-failure
+    volumes:
+      - camunda:/usr/local/camunda/data
+      - ./integration-tests/tls:/usr/local/camunda/tls:ro
+    networks:
+      - camunda-platform
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+
+  keycloak: # Camunda's Keycloak image (Keycloak 26), not Bitnami's as on 8.7
+    image: ${CAMUNDA_REGISTRY}/camunda-keycloak:${KEYCLOAK_SERVER_VERSION}
+    container_name: keycloak
+    command: start-dev --import-realm --http-port=18080 --http-relative-path=/auth
+    ports:
+      - "18080:18080"
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+      # Tokens name Keycloak on localhost as their issuer, whoever asks for them; the camunda container reaches it as
+      # keycloak:18080
+      - KC_HOSTNAME=http://localhost:18080/auth
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
+    volumes:
+      - ./integration-tests/keycloak-8.8:/opt/keycloak/data/import:ro
+    networks:
+      - camunda-platform
+
+  elasticsearch: # https://hub.docker.com/_/elasticsearch
+    image: ${ELASTIC_REGISTRY}/elasticsearch:${ELASTIC_VERSION}
+    container_name: elasticsearch
+    ports:
+      - "9200:9200"
+    environment:
+      - bootstrap.memory_lock=true
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      # allow running with low disk space
+      - cluster.routing.allocation.disk.threshold_enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - elastic:/usr/share/elasticsearch/data
+    networks:
+      - camunda-platform
+
+volumes:
+  camunda:
+  elastic:
+
+networks:
+  camunda-platform:
