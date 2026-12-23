@@ -1,0 +1,32 @@
+{
+  "realm": "camunda-platform",
+  "enabled": true,
+  "clients": [
+    {
+      "clientId": "orchestration",
+      "secret": "orchestration-secret",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["*"]
+    },
+    {
+      "clientId": "zeebe",
+      "secret": "zecret",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "zeebe-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "zeebe-api",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

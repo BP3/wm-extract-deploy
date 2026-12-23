@@ -24,6 +24,12 @@ IMAGE_NAME=ghcr.io/bp3/wm-extract-deploy
 IMAGE_REF=$1
 composeFile=$2
 
+# The Camunda 8.8 stacks' compose files (*-8.8-compose.yaml) read their versions from .env-8.8, the 8.7 ones from .env
+case $composeFile in
+  *-8.8-compose.yaml) envFile=.env-8.8 ;;
+  *) envFile=.env ;;
+esac
+
 if [ "$WMED_COVERAGE" = "true" ] && [ "${WMED_RUN:-image}" != "local" ]; then
   echo "WMED_COVERAGE=true only works with WMED_RUN=local"
   exit 1
@@ -107,23 +113,27 @@ wait_for () {
 
 # Usage: wait_for_stack <compose file>
 # Waits until the services the tests use respond, rather than sleeping for a fixed time
+# The 8.7 and 8.8 deploy stacks answer on the same ports, with the same Keycloak realm and client
 wait_for_stack () {
-  if [ "$1" = "deploy-compose.yaml" ]; then
-    wait_for "Keycloak (zeebe client)" get_token zeebe zecret &&
-    wait_for "Zeebe" zeebe_ready &&
-    wait_for "Operate" operate_ready
-  else
-    wait_for "Keycloak (wmed client)" get_token wmed wmed &&
-    wait_for "Web Modeler REST API" curl -sf http://localhost:8091/health/readiness &&
-    wait_for "Web Modeler API" web_modeler_ready
-  fi
+  case $1 in
+    deploy*-compose.yaml)
+      wait_for "Keycloak (zeebe client)" get_token zeebe zecret &&
+      wait_for "Zeebe" zeebe_ready &&
+      wait_for "Operate" operate_ready
+      ;;
+    *)
+      wait_for "Keycloak (wmed client)" get_token wmed wmed &&
+      wait_for "Web Modeler REST API" curl -sf http://localhost:8091/health/readiness &&
+      wait_for "Web Modeler API" web_modeler_ready
+      ;;
+  esac
 }
 
 # Usage: stack_down <compose file>
 # Stops the stack and removes its volumes, so no test sees the deployments, processes or exporter records of an earlier
 # test or run (#117). Each test starts on an empty stack, as on CI's fresh runners.
 stack_down () {
-  docker compose -f $1 down -v
+  docker compose --env-file $envFile -f $1 down -v
 }
 
 #
@@ -140,7 +150,7 @@ run_test () {
   # don't have: on Ubuntu 26.04 the docker-compose package only provides the plugin
   # Start from an empty stack, even if one was left running or a run was interrupted before its teardown
   stack_down $1
-  docker compose -f $1 up -d
+  docker compose --env-file $envFile -f $1 up -d
   echo "Waiting for the compose stack to be ready (up to ${STACK_WAIT_SECONDS}s for each service) ..."
   if ! wait_for_stack $1; then
     echo "Test '$2' not run: the compose stack wasn't ready"
@@ -165,6 +175,8 @@ run_test () {
   stack_down $1
 }
 
+# The tests run on each version's stack: extract*.sh on extract-compose.yaml (8.7), deploy*.sh on deploy-compose.yaml
+# (8.7) and deploy-8.8-compose.yaml (8.8)
 if [ $composeFile = "extract-compose.yaml" ]; then
   # A for loop rather than 'ls | while read': the piped loop runs in a subshell, so testStatus set by run_test was lost
   for tst in `'ls' -1S $TESTSDIR/tests/extract*.sh`; do
@@ -174,7 +186,7 @@ if [ $composeFile = "extract-compose.yaml" ]; then
 
 fi
 
-if [ $composeFile = "deploy-compose.yaml" ]; then
+if [ $composeFile = "deploy-compose.yaml" ] || [ $composeFile = "deploy-8.8-compose.yaml" ]; then
   # A for loop rather than 'ls | while read': the piped loop runs in a subshell, so testStatus set by run_test was lost
   for tst in `'ls' -1S $TESTSDIR/tests/deploy*.sh`; do
     next_tst=`basename $tst`

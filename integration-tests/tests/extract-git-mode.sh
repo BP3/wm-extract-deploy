@@ -156,13 +156,16 @@ Then () {
   assert_equals "$pushed" "README.md config.yml docs/guide.md models/Folder1/Readme.md models/Folder1/process1.bpmn models/Folder1/template.json models/Readme.md models/process.bpmn other.bpmn "
 
   # The repository's own README is unchanged, and the extracted ones have Web Modeler's content. That's compared with
-  # what Web Modeler holds rather than files/Readme.md, because create_file doesn't upload a Markdown file's newlines
+  # what Web Modeler holds rather than files/Readme.md, because create_file doesn't upload a Markdown file's newlines.
+  # The copies go outside the work dir, which is a git repository: left there, an IDE lists them as untracked files
   assert_equals "$(host_git --git-dir=$WORK/remote.git show main:README.md)" "# The repository's own README"
+  readmes=`mktemp -d`
   get_access_token
   curl -s -H "Authorization: Bearer ${access_token}" http://$WM_HOST:$WM_PORT/api/v1/files/$readme_id |
-    jq -j '.content' > $WORK/wm-readme.md
-  host_git --git-dir=$WORK/remote.git show main:models/Folder1/Readme.md > $WORK/pushed-readme.md
-  assert_same_file $WORK/pushed-readme.md $WORK/wm-readme.md
+    jq -j '.content' > $readmes/wm-readme.md
+  host_git --git-dir=$WORK/remote.git show main:models/Folder1/Readme.md > $readmes/pushed-readme.md
+  assert_same_file $readmes/pushed-readme.md $readmes/wm-readme.md
+  rm -rf $readmes
 
   # One new commit, WMED's
   assert_equals "$(host_git --git-dir=$WORK/remote.git rev-list --count main)" "2"
