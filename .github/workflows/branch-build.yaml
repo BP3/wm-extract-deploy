@@ -66,6 +66,8 @@ jobs:
             compose-file: deploy-compose.yaml
           - stack: 8.8 deploy
             compose-file: deploy-8.8-compose.yaml
+          - stack: 8.8 deploy, basic auth
+            compose-file: deploy-basic-8.8-compose.yaml
     permissions:
       contents: read
       packages: read

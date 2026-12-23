@@ -30,6 +30,15 @@ case $composeFile in
   *) envFile=.env ;;
 esac
 
+# How the deploy tests authenticate to the cluster: with a token from Keycloak (oidc), or, on the 8.8 stack with its
+# own identity (deploy-basic-8.8-compose.yaml), with a username and password (basic). Passed on to the tests, whose
+# helpers (deploy-functions.sh) read it
+case $composeFile in
+  deploy-basic*-compose.yaml) CLUSTER_AUTH=basic ;;
+  *) CLUSTER_AUTH=oidc ;;
+esac
+export CLUSTER_AUTH
+
 if [ "$WMED_COVERAGE" = "true" ] && [ "${WMED_RUN:-image}" != "local" ]; then
   echo "WMED_COVERAGE=true only works with WMED_RUN=local"
   exit 1
@@ -71,21 +80,33 @@ get_token () {
     --data-urlencode 'grant_type=client_credentials' | jq -re '.access_token'
 }
 
+# Usage: cluster_auth_header
+# Prints the Authorization header for the deploy stack's REST and Operate APIs, as CLUSTER_AUTH says, and fails if
+# there's no token yet. The basic user is the one deploy-basic-8.8-compose.yaml creates
+cluster_auth_header () {
+  if [ "$CLUSTER_AUTH" = "basic" ]; then
+    echo "Authorization: Basic `printf '%s' 'wmed:wmed-secret' | base64`"
+  else
+    token=`get_token zeebe zecret` || return 1
+    echo "Authorization: Bearer $token"
+  fi
+}
+
 # Zeebe reports ready before its gateway knows a leader for each partition, and a deploy in that gap is rejected with
 # "partition 1 is currently INACTIVE with no leader". So also wait until the gateway's topology (REST, which needs a
 # token, as the deploy stack's Zeebe has authentication on) shows a healthy leader for every partition
 zeebe_ready () {
   curl -sf http://localhost:9600/actuator/health/readiness > /dev/null &&
-  token=`get_token zeebe zecret` &&
-  curl -sf -H "Authorization: Bearer $token" http://localhost:8088/v2/topology | jq -e '
+  auth=`cluster_auth_header` &&
+  curl -sf -H "$auth" http://localhost:8088/v2/topology | jq -e '
     .partitionsCount as $count
     | [.brokers[].partitions[] | select(.role == "leader" and .health == "healthy") | .partitionId] | unique
     | $count > 0 and length == $count'
 }
 
 operate_ready () {
-  token=`get_token zeebe zecret` || return 1
-  curl -sf -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data '{}' \
+  auth=`cluster_auth_header` || return 1
+  curl -sf -H "$auth" -H "Content-Type: application/json" --data '{}' \
     -X POST http://localhost:8081/v1/process-definitions/search
 }
 
@@ -113,11 +134,14 @@ wait_for () {
 
 # Usage: wait_for_stack <compose file>
 # Waits until the services the tests use respond, rather than sleeping for a fixed time
-# The 8.7 and 8.8 deploy stacks answer on the same ports, with the same Keycloak realm and client
+# The deploy stacks answer on the same ports. Those with OIDC have the same Keycloak realm and client; the one with
+# basic authentication has no Keycloak
 wait_for_stack () {
   case $1 in
     deploy*-compose.yaml)
-      wait_for "Keycloak (zeebe client)" get_token zeebe zecret &&
+      if [ "$CLUSTER_AUTH" = "oidc" ]; then
+        wait_for "Keycloak (zeebe client)" get_token zeebe zecret || return 1
+      fi
       wait_for "Zeebe" zeebe_ready &&
       wait_for "Operate" operate_ready
       ;;
@@ -176,7 +200,7 @@ run_test () {
 }
 
 # The tests run on each version's stack: extract*.sh on extract-compose.yaml (8.7), deploy*.sh on deploy-compose.yaml
-# (8.7) and deploy-8.8-compose.yaml (8.8)
+# (8.7), deploy-8.8-compose.yaml (8.8 with OIDC) and deploy-basic-8.8-compose.yaml (8.8 with its own identity)
 if [ $composeFile = "extract-compose.yaml" ]; then
   # A for loop rather than 'ls | while read': the piped loop runs in a subshell, so testStatus set by run_test was lost
   for tst in `'ls' -1S $TESTSDIR/tests/extract*.sh`; do
@@ -186,7 +210,8 @@ if [ $composeFile = "extract-compose.yaml" ]; then
 
 fi
 
-if [ $composeFile = "deploy-compose.yaml" ] || [ $composeFile = "deploy-8.8-compose.yaml" ]; then
+if [ $composeFile = "deploy-compose.yaml" ] || [ $composeFile = "deploy-8.8-compose.yaml" ] ||
+   [ $composeFile = "deploy-basic-8.8-compose.yaml" ]; then
   # A for loop rather than 'ls | while read': the piped loop runs in a subshell, so testStatus set by run_test was lost
   for tst in `'ls' -1S $TESTSDIR/tests/deploy*.sh`; do
     next_tst=`basename $tst`

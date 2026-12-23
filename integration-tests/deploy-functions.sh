@@ -14,6 +14,9 @@
 
 CLIENT_ID=zeebe
 CLIENT_SECRET=zecret
+# The user deploy-basic-8.8-compose.yaml creates, for the stack with 8.8's own identity (CLUSTER_AUTH=basic)
+CLUSTER_USER=wmed
+CLUSTER_USER_PASSWORD=wmed-secret
 OPERATE_HOST=localhost
 OPERATE_PORT=8081
 # Zeebe's Elasticsearch exporter writes a record for each deployment and each deployed form. On the 8.7 stack nothing
@@ -24,13 +27,34 @@ ELASTIC_URL=http://localhost:9200
 # Load reusable core functions
 . $TESTSDIR/core-functions.sh
 
+# How the tests authenticate to the deploy stack: test-runner.sh sets CLUSTER_AUTH from the compose file. With oidc
+# (the 8.7 stack and the 8.8 one with Keycloak) WMED and the checks use a token from Keycloak; with basic (the 8.8 stack
+# with its own identity) they use the cluster's user, and there's no Keycloak to ask
+CLUSTER_AUTH=${CLUSTER_AUTH:-oidc}
+if [ "$CLUSTER_AUTH" = "basic" ]; then
+  get_access_token () {
+    access_token=
+  }
+fi
+
+# Usage: curl ... -H "`cluster_auth_header`" ...
+# The Authorization header for Operate's v1 API and the REST API. With oidc, call get_access_token first
+cluster_auth_header () {
+  if [ "$CLUSTER_AUTH" = "basic" ]; then
+    echo "Authorization: Basic `printf '%s' "$CLUSTER_USER:$CLUSTER_USER_PASSWORD" | base64`"
+  else
+    echo "Authorization: Bearer ${access_token}"
+  fi
+}
+
 # Usage: run_wmed_secured_deploy <work dir> <<EOF
 #          VAR=value
 #          ...
 #        EOF
-# Runs WMED deploy, as run_wmed does, against the deploy stack's Zeebe, which has authentication and TLS on
-# (deploy-compose.yaml). It adds the settings a secured self-managed cluster needs to those on stdin, which come after
-# them and so win, and copies the stack's certificate into the work dir for WMED to trust. Returns WMED's exit code.
+# Runs WMED deploy, as run_wmed does, against the deploy stack's Zeebe, which has authentication and TLS on. It adds
+# the settings a secured self-managed cluster needs to those on stdin, which come after them and so win, and copies
+# the stack's certificate into the work dir for WMED to trust. Returns WMED's exit code. The credentials follow
+# CLUSTER_AUTH: OAuth settings for Keycloak (oidc), or CLUSTER_USERNAME and CLUSTER_PASSWORD (basic, #146).
 #
 # It takes no mode, as the settings are for Zeebe and only deploy uses them (extract and deploy templates talk to Web
 # Modeler). run_wmed stays without them, for the extract tests (the extract stack has no Zeebe) and for
@@ -43,15 +67,22 @@ ELASTIC_URL=http://localhost:9200
 run_wmed_secured_deploy () {
   cp $TESTSDIR/tls/zeebe.crt "$1/zeebe-ca.pem"
   {
-    cat <<SETTINGS
-CLUSTER_HOST=localhost
+    echo CLUSTER_HOST=localhost
+    echo GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=zeebe-ca.pem
+    if [ "$CLUSTER_AUTH" = "basic" ]; then
+      cat <<SETTINGS
+CLUSTER_USERNAME=$CLUSTER_USER
+CLUSTER_PASSWORD=$CLUSTER_USER_PASSWORD
+SETTINGS
+    else
+      cat <<SETTINGS
 OAUTH2_CLIENT_ID=$CLIENT_ID
 OAUTH2_CLIENT_SECRET=$CLIENT_SECRET
 OAUTH2_TOKEN_URL=http://localhost:18080/auth/realms/camunda-platform/protocol/openid-connect/token
 OAUTH2_AUDIENCE=zeebe-api
-GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=zeebe-ca.pem
 OAUTHLIB_INSECURE_TRANSPORT=1
 SETTINGS
+    fi
     cat
   } | run_wmed "$1" deploy
 }
@@ -60,7 +91,7 @@ search_process_definitions_by_bpmn_id () {
   id=$1
   body="{\"filter\": {\"bpmnProcessId\": \"$id\" }, \"size\": 1, \"sort\": [{\"field\": \"version\", \"order\": \"DESC\" }] }"
 
-  response=$(curl -s -H "$APP_JSON_HDR" -H "Authorization: Bearer ${access_token}" \
+  response=$(curl -s -H "$APP_JSON_HDR" -H "`cluster_auth_header`" \
         --data "$body" \
           -X POST http://$OPERATE_HOST:$OPERATE_PORT/v1/process-definitions/search)
 }
@@ -93,7 +124,7 @@ wait_for_process_definition () {
 get_process_definition_xml_by_key() {
   key=$1
 
-  response=$(curl -s -H "$APP_JSON_HDR" -H "Authorization: Bearer ${access_token}" \
+  response=$(curl -s -H "$APP_JSON_HDR" -H "`cluster_auth_header`" \
             -X GET http://$OPERATE_HOST:$OPERATE_PORT/v1/process-definitions/$key/xml)
 }
 
@@ -101,7 +132,7 @@ search_decision_definitions_by_decision_id () {
   id=$1
   body="{\"filter\": {\"decisionId\": \"$id\" }, \"size\": 1, \"sort\": [{\"field\": \"version\", \"order\": \"DESC\" }] }"
 
-  response=$(curl -s -H "$APP_JSON_HDR" -H "Authorization: Bearer ${access_token}" \
+  response=$(curl -s -H "$APP_JSON_HDR" -H "`cluster_auth_header`" \
         --data "$body" \
           -X POST http://$OPERATE_HOST:$OPERATE_PORT/v1/decision-definitions/search)
 }
@@ -134,7 +165,7 @@ wait_for_decision_definition () {
 get_drd_xml_by_key () {
   key=$1
 
-  response=$(curl -s -H "$APP_JSON_HDR" -H "Authorization: Bearer ${access_token}" \
+  response=$(curl -s -H "$APP_JSON_HDR" -H "`cluster_auth_header`" \
             -X GET http://$OPERATE_HOST:$OPERATE_PORT/v1/drd/$key/xml)
 }
 

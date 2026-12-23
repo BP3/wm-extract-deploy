@@ -9,7 +9,7 @@
 # - Zeebe's Elasticsearch exporter records in Elasticsearch on 9200
 #
 # On 8.8 the orchestration cluster checks tokens itself, against Keycloak (OIDC), rather than through Management
-# Identity as on 8.7. This is the OIDC setup; 8.8's own users (basic authentication) come later.
+# Identity as on 8.7. deploy-basic-8.8-compose.yaml is the same cluster with its own users (basic authentication).
 
 services:
 
